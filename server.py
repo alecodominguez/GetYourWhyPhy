@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import FastAPI, Request, HTTPException, Header
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -194,6 +194,46 @@ def _utc_iso(dt):
 
 
 templates.env.filters["utc_iso"] = _utc_iso
+
+# Brand icons live in static/brand/, but browsers, phones and link-preview
+# crawlers look for them at the site root (/favicon.ico, /apple-touch-icon.png,
+# /og-image.png), so expose those few files there too.
+brand_path = os.path.join(static_path, "brand")
+ROOT_BRAND_FILES = ("favicon.ico", "favicon.svg", "apple-touch-icon.png",
+                    "icon-192.png", "icon-512.png", "og-image.png")
+
+
+def _brand_file_route(filename):
+    def serve():
+        return FileResponse(os.path.join(brand_path, filename),
+                            headers={"Cache-Control": "public, max-age=86400"})
+    return serve
+
+
+for _name in ROOT_BRAND_FILES:
+    app.add_api_route(f"/{_name}", _brand_file_route(_name), methods=["GET"],
+                      include_in_schema=False)
+
+
+@app.get("/site.webmanifest", include_in_schema=False)
+def web_manifest():
+    """Lets Android/Chrome use the larger icons for home-screen shortcuts."""
+    return JSONResponse(
+        {
+            "name": "WhyPhy",
+            "short_name": "WhyPhy",
+            "description": "Crowdsourced Wi-Fi scores for every campus building.",
+            "start_url": "/",
+            "display": "browser",
+            "background_color": "#FFFFFF",
+            "theme_color": "#0C234B",
+            "icons": [
+                {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"},
+            ],
+        },
+        media_type="application/manifest+json",
+    )
 
 CONFIRMATION_THRESHOLD = 3  # distinct contributors needed before auto-resolution is trusted
 CAMPUS_UTC_OFFSET = "-7 hours"  # Arizona doesn't observe DST, so this is fixed year-round

@@ -2,13 +2,72 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GetYourWhyPhy</title>
+    {% include "_brand_head.html" %}
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body {
             font-family: 'Montserrat', sans-serif;
-            margin: 40px;
+            margin: 0;
             background: #f0f2f5;
+        }
+
+        main {
+            margin: 40px;
+        }
+
+        .site-footer {
+            text-align: center;
+            padding: 12px 40px 40px;
+        }
+
+        .site-footer img {
+            height: 56px;
+            width: auto;
+        }
+
+        /* "Want to contribute?" box: heading always visible, details collapse */
+        .contribute-box {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            border: 2px dashed #0C234B;
+            border-radius: 10px;
+        }
+
+        .contribute-box h3 {
+            margin: 0 0 10px;
+        }
+
+        .contribute-box summary {
+            display: inline-block;
+            cursor: pointer;
+            list-style: none;
+            font-weight: bold;
+            color: #0C234B;
+            padding: 8px 18px;
+            border: 1px solid #0C234B;
+            border-radius: 20px;
+            user-select: none;
+        }
+
+        .contribute-box summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .contribute-box summary::after {
+            content: " \25BE";   /* ▾ */
+        }
+
+        .contribute-box details[open] summary::after {
+            content: " \25B4";   /* ▴ */
+        }
+
+        .contribute-box summary:hover,
+        .contribute-box summary:focus-visible {
+            background: #0C234B;
+            color: white;
         }
 
         .card {
@@ -166,9 +225,13 @@
     </style>
 </head>
 <body>
+{% include "_site_header.html" %}
+<main>
 <div class="card">
-    <div style="text-align: center; margin-bottom: 30px; padding: 20px; border: 2px dashed #0C234B; border-radius: 10px;">
-        <h3>Want to contribute? Submit a WhyPhy report:</h3>
+    <div class="contribute-box">
+        <h3>Want to contribute?</h3>
+        <details>
+        <summary>Submit a WhyPhy report</summary>
         <p>Download the tool on your PC, <a href="https://map.arizona.edu/" target="_blank" rel="noopener noreferrer">enter your building</a>, and help map the UofA! Simple.</p>
         <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
             <a href="/downloads/WhyPhy_Mac.zip" download class="btn"
@@ -200,6 +263,7 @@
             tool (no BSSID auto-mapping, no real jitter/packet-loss), but
             there's nothing to download.
         </p>
+        </details>
     </div>
 
     <h1>UofA WhyPhy Leaderboard</h1>
@@ -318,6 +382,11 @@
         </tbody>
     </table>
 </div>
+</main>
+
+<footer class="site-footer">
+    <img src="/static/brand/whyphy-logo-horizontal-light.svg" alt="WhyPhy" height="56">
+</footer>
 
 <script src="/static/script.js"></script>
 </body>

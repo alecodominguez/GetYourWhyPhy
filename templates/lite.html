@@ -4,9 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>WhyPhy Web Lite</title>
+    {% include "_brand_head.html" %}
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Montserrat', sans-serif; margin: 40px; background: #f0f2f5; }
+        body { font-family: 'Montserrat', sans-serif; margin: 0; background: #f0f2f5; }
+        main { margin: 40px; }
         .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 560px; margin: 0 auto; }
         h1 { color: #AB0520; margin-top: 0; }
         .subtitle { color: #444; line-height: 1.5; margin-bottom: 20px; }
@@ -25,6 +27,8 @@
     </style>
 </head>
 <body>
+{% include "_site_header.html" %}
+<main>
 <div class="card">
     <h1>WhyPhy Web Lite</h1>
     <p class="subtitle">A 30-second connection check, right in this tab. Nothing to install, no OS warnings.</p>
@@ -63,6 +67,7 @@
 
     <a class="back-link" href="/">&larr; Back to the full leaderboard</a>
 </div>
+</main>
 
 <script src="/static/lite.js"></script>
 </body>
