@@ -27,11 +27,11 @@ CAMPUS_BUILDINGS = [
     "RLAS", "Robson Tennis Center", "Saguaro", "Sancet Stadium", "Santa Cruz",
     "SALT Center", "Schaefer", "Shantz", "Sierra", "Sixth St. Garage",
     "Environment and Natural Resources 2","Hillenbrand Aquatic Center",
-    "Social Sciences", "Sonora", "Steward Observatory", "Student Recreation Center",
+    "Social Sciences", "Sonora", "Steward Observatory", "South Rec",
     "North REC", "Honors", "Cactus Grill", "85 North", "Slot Canyon Café", "Radicchio",
     "Student Union Memorial Center", "Tyndall Ave. Garage", "Udall Center",
     "UAMC", "Vet. Sci. & Microbiology", "Visitor Center", "Yavapai", "Yuma",
-    "Cole and Jeannie Davis Sports Center"
+    "Cole and Jeannie Davis Sports Center", "Nanofabrication Core Facility"
 ]
 
 # mapping for common nicknames
@@ -40,10 +40,12 @@ ALIASES = {
     "the sel": "Science & Engineering Library",
     "science library": "Science & Engineering Library",
     "scilib": "Science & Engineering Library",
-    "rec center": "Student Recreation Center",
-    "south rec": "Student Recreation Center",
-    "the rec": "Student Recreation Center",
-    "north rec": "Student Recreation Center",
+    # South Rec was listed as "Student Recreation Center" until Dec 2026;
+    # stored reports are renamed by migrations.py (v2), and old clients that
+    # still send the long name land here.
+    "student recreation center": "South Rec",
+    "rec center": "South Rec",
+    "the rec": "South Rec",
     "the union": "Student Union Memorial Center",
     "student unions": "Student Union Memorial Center",
     "student union": "Student Union Memorial Center",
@@ -73,8 +75,21 @@ ALIASES = {
     "Manuel Pacheco Integrated Learning Center": "Pacheco ILC",
     "ILC": "Pacheco ILC",
     "Health Sciences Innovation Building": "HSIB",
-    "slhs": "Speech"
+    "slhs": "Speech",
+    "nfc": "Nanofabrication Core Facility",
+    "nanofab": "Nanofabrication Core Facility",
+    "fab": "Nanofabrication Core Facility",
+    "nano fabrication": "Nanofabrication Core Facility",
+    "nano fabrication center": "Nanofabrication Core Facility",
 }
+
+
+def aliases_by_building():
+    """{official name: [nicknames]} for the website's building searches."""
+    out = {}
+    for nickname, official in ALIASES.items():
+        out.setdefault(official, []).append(nickname)
+    return out
 
 def get_standard_name(name):
     """

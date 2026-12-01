@@ -1,5 +1,17 @@
 // 1. Search Bar Logic: fuzzy match (see fuzzy.js) so typos like "libary"
 // or "mian lib" still find the right building's reports.
+// Nicknames come from the search dropdown's data-aliases ("nfc", "the rec").
+let aliasMap = null;
+function buildingAliases(name) {
+    if (!aliasMap) {
+        aliasMap = new Map();
+        document.querySelectorAll("#campusList li").forEach(li => {
+            aliasMap.set(li.dataset.value, (li.dataset.aliases || "").split("|").filter(Boolean));
+        });
+    }
+    return aliasMap.get(name) || [];
+}
+
 function filterTable() {
     const query = document.getElementById("locationSearch").value;
     const rows = document.querySelectorAll("tbody tr");
@@ -7,8 +19,9 @@ function filterTable() {
     rows.forEach(row => {
         const locationCell = row.getElementsByTagName("td")[0];
         if (locationCell) {
-            const text = locationCell.textContent || locationCell.innerText;
-            row.style.display = WhyPhyFuzzy.score(query, text.trim()) !== null ? "" : "none";
+            const text = (locationCell.textContent || locationCell.innerText).trim();
+            const hit = WhyPhyFuzzy.match(query, text, buildingAliases(text));
+            row.style.display = hit !== null ? "" : "none";
         }
     });
 }

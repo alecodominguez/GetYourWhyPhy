@@ -387,7 +387,7 @@
                aria-autocomplete="list" aria-controls="campusList" aria-expanded="false">
         <ul id="campusList" class="picker-list" role="listbox" hidden>
             {% for building in buildings %}
-            <li id="spot-{{ loop.index }}" role="option" data-value="{{ building }}">{{ building }}</li>
+            <li id="spot-{{ loop.index }}" role="option" data-value="{{ building }}" data-aliases="{{ building_aliases.get(building, [])|join('|') }}">{{ building }}</li>
             {% endfor %}
         </ul>
         <div class="picker-empty" hidden>No buildings match that. Try a shorter word.</div>

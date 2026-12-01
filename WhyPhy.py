@@ -358,7 +358,7 @@ def main():
     matched_building = locations.get_standard_name(location_name)
 
     if matched_building:
-        # If found, use the matched_building (e.g., "Student Recreation Center")
+        # If found, use the matched_building (e.g., "the rec" -> "South Rec")
         # export Step
         export_data = raw_data.copy()
         export_data["score"] = total

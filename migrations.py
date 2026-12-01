@@ -156,9 +156,46 @@ def _migration_1_data_quality(conn, db_path, log):
     return summary
 
 
+# Building renames: old stored name -> new official name in locations.py.
+BUILDING_RENAMES_V2 = {
+    "Student Recreation Center": "South Rec",
+}
+
+# Every column that stores a building name.
+_BUILDING_COLUMNS = [
+    ("wifi_logs", "location"),
+    ("bssid_votes", "building"),
+    ("bssid_seeds", "building"),
+    ("drop_events", "building"),
+    ("bssid_mappings_legacy", "building"),
+]
+
+
+def _migration_2_building_renames(conn, db_path, log):
+    """Dec 2026: "Student Recreation Center" is now "South Rec"."""
+    tables = _tables(conn)
+    summary = {}
+    for old, new in BUILDING_RENAMES_V2.items():
+        for table, col in _BUILDING_COLUMNS:
+            if table not in tables or col not in _columns(conn, table):
+                continue
+            # OR IGNORE: drop_events is unique on (building, started_at); if the
+            # same event was somehow stored under both names, keep the new one
+            # and remove the old duplicate below.
+            cur = conn.execute(f"UPDATE OR IGNORE {table} SET {col} = ? WHERE {col} = ?", (new, old))
+            leftover = conn.execute(f"DELETE FROM {table} WHERE {col} = ?", (old,)).rowcount
+            if cur.rowcount or leftover:
+                summary[f"{table}.{col}: '{old}' -> '{new}'"] = cur.rowcount
+            if leftover:
+                summary[f"{table}.{col}: duplicate '{old}' rows removed"] = leftover
+    return summary
+
+
 MIGRATIONS = [
     (1, "Nov 2026 data quality: contributors, bssid_votes, validity flags, score recompute",
      _migration_1_data_quality),
+    (2, "Dec 2026 building renames: Student Recreation Center -> South Rec",
+     _migration_2_building_renames),
 ]
 
 

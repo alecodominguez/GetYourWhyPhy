@@ -3,7 +3,7 @@
  * leaderboard's "Find a Study Spot" box and Web Lite's building field.
  *
  * Markup: a .picker wrapper containing an input.picker-input, a ul.picker-list
- * of <li data-value="Building">, a .picker-empty message, and optionally an
+ * of <li data-value="Building" data-aliases="nick|names">, a .picker-empty message, and optionally an
  * input[type=hidden]. Matching and ranking come from fuzzy.js, so typos
  * ("libary"), swapped letters ("mian") and abbreviations ("sci eng") work.
  *
@@ -21,6 +21,15 @@
         if (!input || !list) return;
 
         const items = Array.from(list.querySelectorAll("li"));
+        items.forEach((li) => {
+            li.aliases = (li.dataset.aliases || "").split("|").filter(Boolean);
+            li.textContent = "";
+            const name = document.createElement("span");
+            name.textContent = li.dataset.value;
+            li.hint = document.createElement("span");
+            li.hint.className = "picker-alias";
+            li.append(name, li.hint);
+        });
         const alphabetical = items.slice();
         let visible = [];
         let active = -1;
@@ -42,13 +51,17 @@
             const hasQuery = WhyPhyFuzzy.normalize(q) !== "";
             let ranked;
             if (!hasQuery) {
-                ranked = alphabetical.map((li) => ({li, s: 0}));
+                ranked = alphabetical.map((li) => ({li, s: 0, alias: null}));
             } else {
                 ranked = alphabetical
-                    .map((li) => ({li, s: WhyPhyFuzzy.score(q, li.dataset.value)}))
-                    .filter((r) => r.s !== null)
+                    .map((li) => ({li, m: WhyPhyFuzzy.match(q, li.dataset.value, li.aliases)}))
+                    .filter((r) => r.m !== null)
+                    .map((r) => ({li: r.li, s: r.m.score, alias: r.m.alias}))
                     .sort((a, b) => b.s - a.s);   // stable sort keeps A-Z among ties
             }
+            // Show which nickname matched, e.g. South Rec  "student recreation center"
+            items.forEach((li) => { li.hint.textContent = ""; });
+            ranked.forEach((r) => { if (r.alias) r.li.hint.textContent = r.alias; });
             const shown = new Set(ranked.map((r) => r.li));
             items.forEach((li) => { li.hidden = !shown.has(li); });
             ranked.forEach((r) => list.appendChild(r.li));   // best matches first

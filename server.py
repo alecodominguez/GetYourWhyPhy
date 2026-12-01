@@ -16,7 +16,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 import migrations
 import scoring
-from locations import CAMPUS_BUILDINGS
+from locations import CAMPUS_BUILDINGS, aliases_by_building
 from locations import get_standard_name
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -516,7 +516,7 @@ def lite(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="lite.html",
-        context={"buildings": sorted(CAMPUS_BUILDINGS)},
+        context={"buildings": sorted(CAMPUS_BUILDINGS), "building_aliases": aliases_by_building()},
     )
 
 
@@ -611,7 +611,8 @@ def home(request: Request):
                 "logs": logs,
                 "native_stats": [s for s in stats if s["method"] == "native"],
                 "lite_stats": [s for s in stats if s["method"] == "web_lite"],
-                "buildings": sorted(CAMPUS_BUILDINGS)
+                "buildings": sorted(CAMPUS_BUILDINGS),
+                "building_aliases": aliases_by_building(),
             }
         )
     finally:

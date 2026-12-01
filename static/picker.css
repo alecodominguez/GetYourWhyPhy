@@ -8,3 +8,6 @@
 .picker-list li { padding: 10px 12px; cursor: pointer; font-size: 0.95rem; }
 .picker-list li:hover, .picker-list li.active { background: #0C234B; color: white; }
 .picker-empty { padding: 10px 12px; font-size: 0.9rem; color: #666; }
+.picker-list li .picker-alias { margin-left: 8px; font-size: 0.8rem; color: #888; font-style: italic; }
+.picker-list li .picker-alias:not(:empty)::before { content: "aka "; }
+.picker-list li:hover .picker-alias, .picker-list li.active .picker-alias { color: #dfe6f3; }

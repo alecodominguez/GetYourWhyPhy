@@ -10,7 +10,8 @@
  *                   (1 edit for 4-5 letters, 2 for 6+; swapped letters count as 1)
  *   - abbreviation  "sci eng"  -> "Science & Engineering", "lbry" -> "Library"
  * Words of 1-3 letters must match exactly as a prefix/substring, so short
- * queries don't match everything.
+ * queries don't match everything. WhyPhyFuzzy.match() also checks a
+ * building's nicknames ("nfc", "the rec").
  */
 (function (global) {
     function normalize(s) {
@@ -93,5 +94,19 @@
         return total;
     }
 
-    global.WhyPhyFuzzy = {score, normalize};
+    // Best match across a building's official name and its nicknames
+    // (locations.py ALIASES). Returns {score, alias} or null; alias is the
+    // nickname that matched when it beat the official name, else null.
+    function match(query, name, aliases) {
+        let best = null;
+        const s = score(query, name);
+        if (s !== null) best = {score: s, alias: null};
+        for (const a of aliases || []) {
+            const sa = score(query, a);
+            if (sa !== null && (!best || sa > best.score)) best = {score: sa, alias: a};
+        }
+        return best;
+    }
+
+    global.WhyPhyFuzzy = {score, match, normalize};
 })(window);
