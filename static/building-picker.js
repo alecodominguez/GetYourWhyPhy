@@ -1,106 +1,124 @@
 /*
- * building-picker.js - type-to-filter building chooser for WhyPhy Web Lite.
+ * building-picker.js - type-to-search building chooser, used by both the
+ * leaderboard's "Find a Study Spot" box and Web Lite's building field.
  *
- * The campus list is too long to scroll through in a <select>, so this turns
- * a text box into a filtered list. The chosen building is written to the
- * hidden #building input, which lite.js reads; a building only counts once it
- * is picked from the list, so free-typed text never reaches the leaderboard.
+ * Markup: a .picker wrapper containing an input.picker-input, a ul.picker-list
+ * of <li data-value="Building">, a .picker-empty message, and optionally an
+ * input[type=hidden]. Matching and ranking come from fuzzy.js, so typos
+ * ("libary"), swapped letters ("mian") and abbreviations ("sci eng") work.
+ *
+ * With a hidden input (Web Lite), only a building picked from the list is
+ * written to it, so free-typed text never reaches the leaderboard. Without
+ * one (leaderboard search), the box is a live filter and fires "input" events
+ * as usual; picking a suggestion fills the box and re-fires "input".
  */
 (function () {
-    const input = document.getElementById("buildingSearch");
-    const hidden = document.getElementById("building");
-    const list = document.getElementById("buildingList");
-    if (!input || !hidden || !list) return;
+    function initPicker(root) {
+        const input = root.querySelector(".picker-input");
+        const list = root.querySelector(".picker-list");
+        const empty = root.querySelector(".picker-empty");
+        const hidden = root.querySelector('input[type="hidden"]');
+        if (!input || !list) return;
 
-    const items = Array.from(list.querySelectorAll("li"));
-    const empty = document.getElementById("buildingEmpty");
-    let active = -1;
+        const items = Array.from(list.querySelectorAll("li"));
+        const alphabetical = items.slice();
+        let visible = [];
+        let active = -1;
 
-    const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-    items.forEach((li) => { li.dataset.search = norm(li.dataset.value); });
-
-    function visibleItems() {
-        return items.filter((li) => !li.hidden);
-    }
-
-    function setActive(i) {
-        const vis = visibleItems();
-        items.forEach((li) => li.classList.remove("active"));
-        active = vis.length ? (i + vis.length) % vis.length : -1;
-        if (active >= 0) {
-            vis[active].classList.add("active");
-            vis[active].scrollIntoView({block: "nearest"});
-            input.setAttribute("aria-activedescendant", vis[active].id);
-        } else {
-            input.removeAttribute("aria-activedescendant");
+        function setActive(i) {
+            items.forEach((li) => li.classList.remove("active"));
+            active = visible.length && i >= 0 ? i % visible.length : -1;
+            if (active >= 0) {
+                visible[active].classList.add("active");
+                visible[active].scrollIntoView({block: "nearest"});
+                input.setAttribute("aria-activedescendant", visible[active].id);
+            } else {
+                input.removeAttribute("aria-activedescendant");
+            }
         }
-    }
 
-    function filter() {
-        // Every typed word must appear somewhere in the name, in any order,
-        // so "atmos" or "phys sci" both find "PAS(Phys-Atmos Sciences)".
-        const words = norm(input.value).split(" ").filter(Boolean);
-        let shown = 0;
-        items.forEach((li) => {
-            const match = words.every((w) => li.dataset.search.includes(w));
-            li.hidden = !match;
-            if (match) shown++;
+        function filter() {
+            const q = input.value;
+            const hasQuery = WhyPhyFuzzy.normalize(q) !== "";
+            let ranked;
+            if (!hasQuery) {
+                ranked = alphabetical.map((li) => ({li, s: 0}));
+            } else {
+                ranked = alphabetical
+                    .map((li) => ({li, s: WhyPhyFuzzy.score(q, li.dataset.value)}))
+                    .filter((r) => r.s !== null)
+                    .sort((a, b) => b.s - a.s);   // stable sort keeps A-Z among ties
+            }
+            const shown = new Set(ranked.map((r) => r.li));
+            items.forEach((li) => { li.hidden = !shown.has(li); });
+            ranked.forEach((r) => list.appendChild(r.li));   // best matches first
+            visible = ranked.map((r) => r.li);
+            if (empty) empty.hidden = visible.length > 0;
+            setActive(hasQuery ? 0 : -1);
+        }
+
+        function open() {
+            list.hidden = false;
+            input.setAttribute("aria-expanded", "true");
+        }
+
+        function close() {
+            list.hidden = true;
+            if (empty) empty.hidden = true;
+            input.setAttribute("aria-expanded", "false");
+        }
+
+        function choose(li) {
+            input.value = li.dataset.value;
+            if (hidden) {
+                hidden.value = li.dataset.value;
+                input.classList.add("chosen");
+            } else {
+                input.dispatchEvent(new Event("input", {bubbles: true}));
+            }
+            close();
+        }
+
+        input.addEventListener("input", (e) => {
+            if (!e.isTrusted) return;          // our own re-fire from choose()
+            if (hidden) {
+                hidden.value = "";             // typing again un-picks the building
+                input.classList.remove("chosen");
+            }
+            filter();
+            open();
         });
-        empty.hidden = shown > 0;
-        setActive(words.length ? 0 : -1);
+
+        input.addEventListener("focus", () => {
+            if (hidden && hidden.value) { input.select(); return; }
+            filter();
+            open();
+        });
+
+        input.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); open(); setActive(active + 1); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); open(); setActive(active <= 0 ? visible.length - 1 : active - 1); }
+            else if (e.key === "Enter") {
+                if (!list.hidden && active >= 0 && visible[active]) { e.preventDefault(); choose(visible[active]); }
+            } else if (e.key === "Escape") { close(); }
+        });
+
+        // mousedown (not click) so the choice lands before the input loses focus
+        list.addEventListener("mousedown", (e) => {
+            const li = e.target.closest("li");
+            if (li) { e.preventDefault(); choose(li); }
+        });
+
+        input.addEventListener("blur", () => {
+            close();
+            // In pick-only mode, accept text that names a building exactly.
+            if (hidden && !hidden.value) {
+                const n = WhyPhyFuzzy.normalize(input.value);
+                const exact = items.find((li) => WhyPhyFuzzy.normalize(li.dataset.value) === n);
+                if (exact) choose(exact);
+            }
+        });
     }
 
-    function open() {
-        list.hidden = false;
-        input.setAttribute("aria-expanded", "true");
-    }
-
-    function close() {
-        list.hidden = true;
-        empty.hidden = true;
-        input.setAttribute("aria-expanded", "false");
-    }
-
-    function choose(li) {
-        hidden.value = li.dataset.value;
-        input.value = li.dataset.value;
-        input.classList.add("chosen");
-        close();
-    }
-
-    input.addEventListener("input", () => {
-        hidden.value = "";            // typing again un-picks the building
-        input.classList.remove("chosen");
-        filter();
-        open();
-    });
-
-    input.addEventListener("focus", () => {
-        if (!hidden.value) { filter(); open(); }
-        else input.select();
-    });
-
-    input.addEventListener("keydown", (e) => {
-        if (e.key === "ArrowDown") { e.preventDefault(); open(); setActive(active + 1); }
-        else if (e.key === "ArrowUp") { e.preventDefault(); open(); setActive(active - 1); }
-        else if (e.key === "Enter") {
-            const vis = visibleItems();
-            if (!list.hidden && active >= 0 && vis[active]) { e.preventDefault(); choose(vis[active]); }
-        } else if (e.key === "Escape") { close(); }
-    });
-
-    // mousedown (not click) so the choice lands before the input loses focus
-    list.addEventListener("mousedown", (e) => {
-        const li = e.target.closest("li");
-        if (li) { e.preventDefault(); choose(li); }
-    });
-
-    input.addEventListener("blur", () => {
-        close();
-        // If what's typed exactly matches a building, accept it.
-        if (!hidden.value) {
-            const exact = items.find((li) => norm(li.dataset.value) === norm(input.value));
-            if (exact) choose(exact);
-        }
-    });
+    document.querySelectorAll(".picker").forEach(initPicker);
 })();

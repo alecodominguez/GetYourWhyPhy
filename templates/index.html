@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>GetYourWhyPhy</title>
     {% include "_brand_head.html" %}
+    <link rel="stylesheet" href="/static/picker.css">
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body {
@@ -113,10 +114,13 @@
             line-height: 1.5;
         }
 
+        .study-spot-picker {
+            margin: 20px 0;
+        }
+
         #locationSearch {
             width: 100%;
             padding: 12px;
-            margin: 20px 0;
             border: 1px solid #ddd;
             border-radius: 4px;
             box-sizing: border-box;
@@ -377,13 +381,17 @@
     <p class="subtitle">A place to see recent WiFi performance reports from across the UofA so you can find the best
         spot to ace these last few weeks of school ;)</p>
     <label for="locationSearch">Find a Study Spot:</label>
-    <input type="text" id="locationSearch" list="campus-list" onkeyup="filterTable()"
-           placeholder="Search by building name...">
-    <datalist id="campus-list">
-        {% for building in buildings %}
-        <option value="{{ building }}">
+    <div class="picker study-spot-picker">
+        <input type="text" id="locationSearch" class="picker-input" oninput="filterTable()"
+               placeholder="Search by building name..." autocomplete="off" role="combobox"
+               aria-autocomplete="list" aria-controls="campusList" aria-expanded="false">
+        <ul id="campusList" class="picker-list" role="listbox" hidden>
+            {% for building in buildings %}
+            <li id="spot-{{ loop.index }}" role="option" data-value="{{ building }}">{{ building }}</li>
             {% endfor %}
-    </datalist>
+        </ul>
+        <div class="picker-empty" hidden>No buildings match that. Try a shorter word.</div>
+    </div>
 
     {# Each card is an average of per-contributor averages (see LEADERBOARD_SQL
        in server.py), so one person running many tests counts once. #}
@@ -498,6 +506,8 @@
     <img src="/static/brand/whyphy-logo-horizontal-light.svg" alt="WhyPhy" height="56">
 </footer>
 
+<script src="/static/fuzzy.js"></script>
+<script src="/static/building-picker.js"></script>
 <script src="/static/script.js"></script>
 </body>
 </html>

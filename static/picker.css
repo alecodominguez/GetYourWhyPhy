@@ -1,0 +1,10 @@
+/* Type-to-search building picker (see building-picker.js) */
+.picker { position: relative; }
+.picker-input { width: 100%; padding: 12px; font-family: 'Montserrat', sans-serif; font-size: 1rem; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+.picker-input:focus { outline: 2px solid #0C234B; outline-offset: -1px; }
+.picker-input.chosen { border-color: #0C234B; font-weight: bold; color: #0C234B; }
+.picker-list, .picker-empty { position: absolute; left: 0; right: 0; top: 100%; z-index: 10; margin: 4px 0 0; background: white; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
+.picker-list { list-style: none; padding: 4px 0; max-height: 260px; overflow-y: auto; }
+.picker-list li { padding: 10px 12px; cursor: pointer; font-size: 0.95rem; }
+.picker-list li:hover, .picker-list li.active { background: #0C234B; color: white; }
+.picker-empty { padding: 10px 12px; font-size: 0.9rem; color: #666; }

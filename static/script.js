@@ -1,14 +1,14 @@
-// 1. Search Bar Logic
+// 1. Search Bar Logic: fuzzy match (see fuzzy.js) so typos like "libary"
+// or "mian lib" still find the right building's reports.
 function filterTable() {
-    const input = document.getElementById("locationSearch");
-    const filter = input.value.toUpperCase();
+    const query = document.getElementById("locationSearch").value;
     const rows = document.querySelectorAll("tbody tr");
 
     rows.forEach(row => {
         const locationCell = row.getElementsByTagName("td")[0];
         if (locationCell) {
             const text = locationCell.textContent || locationCell.innerText;
-            row.style.display = text.toUpperCase().includes(filter) ? "" : "none";
+            row.style.display = WhyPhyFuzzy.score(query, text.trim()) !== null ? "" : "none";
         }
     });
 }
