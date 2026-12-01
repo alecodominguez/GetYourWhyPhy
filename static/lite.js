@@ -107,10 +107,18 @@ async function measureUpload() {
 }
 
 async function runLiteTest() {
-    const building = document.getElementById("building").value;
+    if (window.whyphyOnCampus === false) return;   // locate-building.js shows why
+
+    let building = document.getElementById("building").value;
     if (!building) {
-        alert("Pick your building first so the report can be counted toward the leaderboard.");
-        return;
+        // No building yet: find it from location (this tap allows the prompt).
+        // Start right away only if we're confident; otherwise let them check it.
+        const found = window.WhyPhyLocate ? await WhyPhyLocate.locate() : null;
+        if (!found || !found.confident) {
+            if (!found) document.getElementById("buildingSearch").focus();
+            return;
+        }
+        building = found.name;
     }
 
     const btn = document.getElementById("runBtn");

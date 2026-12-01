@@ -268,7 +268,9 @@ def export_to_server(data, location_name, source="native"):
             server_response = {}
         if response.status_code == 200 and server_response.get("status") == "success":
             print(f"\n[✓] Data successfully synced to central database.")
-        elif response.status_code in (400, 422):
+        elif response.status_code in (400, 403, 422):
+            # 403 = not on UA's campus network (the server only accepts
+            # reports from campus Wi-Fi); the detail says what to do.
             print(f"\n[!] Rejected: {server_response.get('detail')}")
         else:
             print(f"\n[!] Server error: {response.status_code}")

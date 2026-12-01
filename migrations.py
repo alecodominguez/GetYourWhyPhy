@@ -191,11 +191,23 @@ def _migration_2_building_renames(conn, db_path, log):
     return summary
 
 
+def _migration_3_campus_network(conn, db_path, log):
+    """Dec 2026: record whether each report came from UA's network.
+    Existing rows stay NULL (recorded before the check existed) and remain
+    on the leaderboard."""
+    _add_column(conn, "wifi_logs", "campus_network", "BOOLEAN", log)
+    existing = conn.execute("SELECT COUNT(*) FROM wifi_logs").fetchone()[0] \
+        if "wifi_logs" in _tables(conn) else 0
+    return {"existing_rows_marked_pre_check": existing}
+
+
 MIGRATIONS = [
     (1, "Nov 2026 data quality: contributors, bssid_votes, validity flags, score recompute",
      _migration_1_data_quality),
     (2, "Dec 2026 building renames: Student Recreation Center -> South Rec",
      _migration_2_building_renames),
+    (3, "Dec 2026 campus network check: wifi_logs.campus_network",
+     _migration_3_campus_network),
 ]
 
 

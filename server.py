@@ -4,7 +4,7 @@ import subprocess
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import FastAPI, Request, HTTPException, Header
+from fastapi import Depends, FastAPI, Request, HTTPException, Header
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -16,6 +16,7 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 import migrations
 import scoring
+from campus_network import request_is_on_campus
 from locations import CAMPUS_BUILDINGS, aliases_by_building
 from locations import get_standard_name
 
@@ -126,6 +127,10 @@ class WiFiLog(Base):
     source = Column(String, default="native")        # "native", "web_lite" or "passive"
     contributor_id = Column(String, ForeignKey("contributors.id"), nullable=True, index=True)
     client_version = Column(Integer, nullable=True)
+    # Whether the submitting IP was on UA's network (campus_network.py).
+    # Every report is checked since Dec 2026, so new rows are always True;
+    # NULL = recorded before the check existed (kept and shown as-is).
+    campus_network = Column(Boolean, nullable=True)
     timestamp = Column(UTCDateTime, default=_utcnow)
 
     # Leaderboard + time-of-day queries filter/group by building, then time.
@@ -341,8 +346,21 @@ def _record_bssid_vote(db, contributor_id, bssid, building):
                                       set_={"building": building, "voted_at": _utcnow()}))
 
 
-@app.post("/log-wifi")
+OFF_CAMPUS_DETAIL = ("WhyPhy only accepts reports from UA's campus network. Connect to campus "
+                     "Wi-Fi (not cellular data or a home network) and try again.")
+
+
+def require_campus_network(request: Request):
+    """Every data submission (benchmarks, BSSID votes, drop events) must come
+    from UA's network; see campus_network.py. Admin endpoints are exempt:
+    they're token-protected and need to work from anywhere."""
+    if not request_is_on_campus(request):
+        raise HTTPException(status_code=403, detail=OFF_CAMPUS_DETAIL)
+
+
+@app.post("/log-wifi", dependencies=[Depends(require_campus_network)])
 def log_wifi(data: WiFiData):
+
     standard_name = get_standard_name(data.location)
     if not standard_name:
         raise HTTPException(status_code=400, detail=f"'{data.location}' is not a recognized UofA building.")
@@ -367,7 +385,7 @@ def log_wifi(data: WiFiData):
             score_adjusted=scoring.compute_adjusted_score(raw, data.device_wifi_standard),
             device_os=data.device_os, device_wifi_standard=data.device_wifi_standard,
             source=data.source, contributor_id=data.contributor_id,
-            client_version=data.client_version,
+            client_version=data.client_version, campus_network=True,
         ))
 
         # Automated Mapping: a human-initiated run that carries a BSSID is that
@@ -419,7 +437,7 @@ def resolve_bssid(bssid: str):
         db.close()
 
 
-@app.post("/vote-bssid")
+@app.post("/vote-bssid", dependencies=[Depends(require_campus_network)])
 def vote_bssid(vote: BSSIDVoteIn):
     """Stand-alone vote, used by the passive monitor's one-time building
     prompt. Pre-Nov-2026 WhyPhy.py also called this right after /log-wifi
@@ -486,7 +504,7 @@ def admin_seed_bssid(vote: BSSIDVoteIn, x_admin_token: str = Header(default=None
         db.close()
 
 
-@app.post("/log-drop")
+@app.post("/log-drop", dependencies=[Depends(require_campus_network)])
 def log_drop(event: DropEventIn):
     # Used to fall back to storing whatever string was sent; now a drop must
     # belong to a real building, same as a benchmark.
@@ -564,13 +582,17 @@ async def speedtest_upload(request: Request):
 # ---------------------------------------------------------------------------
 _METHOD = "CASE WHEN source = 'web_lite' THEN 'web_lite' ELSE 'native' END"
 _WHO = "COALESCE(contributor_id, 'row:' || id)"
+# Off-campus reports are rejected at submission, so this only matters if a
+# row was ever stored with campus_network = 0. Rows from before the check
+# existed (campus_network IS NULL) are trusted and shown.
+_VISIBLE = "(campus_network IS NULL OR campus_network = 1)"
 
 LEADERBOARD_SQL = text(f"""
     WITH per_contributor AS (
         SELECT location, {_METHOD} AS method, {_WHO} AS who,
                AVG(score) AS a, AVG(score_adjusted) AS a_adj, COUNT(*) AS n
         FROM wifi_logs
-        WHERE score IS NOT NULL
+        WHERE score IS NOT NULL AND {_VISIBLE}
         GROUP BY location, method, who
     )
     SELECT location, method,
@@ -587,7 +609,7 @@ HOURLY_SQL = text(f"""
                CAST(strftime('%H', timestamp, '{CAMPUS_UTC_OFFSET}') AS INTEGER) AS hour,
                {_WHO} AS who, AVG(score) AS a, COUNT(*) AS n
         FROM wifi_logs
-        WHERE score IS NOT NULL AND location = :building
+        WHERE score IS NOT NULL AND location = :building AND {_VISIBLE}
         GROUP BY location, method, hour, who
     )
     SELECT method, hour, ROUND(AVG(a), 1) AS avg_score,
@@ -602,7 +624,8 @@ HOURLY_SQL = text(f"""
 def home(request: Request):
     db = SessionLocal()
     try:
-        logs = db.query(WiFiLog).order_by(desc(WiFiLog.timestamp)).limit(20).all()
+        logs = db.query(WiFiLog).filter(text(_VISIBLE)) \
+            .order_by(desc(WiFiLog.timestamp)).limit(20).all()
         stats = [dict(r._mapping) for r in db.execute(LEADERBOARD_SQL)]
         return templates.TemplateResponse(
             request=request,
@@ -635,6 +658,13 @@ def hourly(building: str):
         db.close()
 
 
+@app.get("/api/campus-check")
+def campus_check(request: Request):
+    """Lets Web Lite tell the visitor up front whether their report will be
+    accepted, instead of after a 30-second test."""
+    return {"on_campus_network": request_is_on_campus(request)}
+
+
 @app.get("/api/data-quality")
 def data_quality():
     """How much of the stored data is flagged, by source - handy for the
@@ -646,7 +676,9 @@ def data_quality():
                    COUNT(*) AS rows,
                    SUM(CASE WHEN jitter_valid = 0 THEN 1 ELSE 0 END) AS jitter_flagged,
                    SUM(CASE WHEN packet_loss_valid = 0 THEN 1 ELSE 0 END) AS packet_loss_flagged,
-                   SUM(CASE WHEN contributor_id IS NULL THEN 1 ELSE 0 END) AS anonymous_legacy_rows
+                   SUM(CASE WHEN contributor_id IS NULL THEN 1 ELSE 0 END) AS anonymous_legacy_rows,
+                   SUM(CASE WHEN campus_network = 1 THEN 1 ELSE 0 END) AS from_campus_network,
+                   SUM(CASE WHEN campus_network = 0 THEN 1 ELSE 0 END) AS from_off_campus
             FROM wifi_logs GROUP BY source ORDER BY source
         """))
         return {"by_source": [dict(r._mapping) for r in rows]}

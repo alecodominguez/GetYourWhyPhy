@@ -92,6 +92,12 @@
             close();
         }
 
+        // Lets other scripts (Web Lite's location lookup) pick a building.
+        root.pickerChoose = (value) => {
+            const li = items.find((x) => x.dataset.value === value);
+            if (li) choose(li);
+        };
+
         input.addEventListener("input", (e) => {
             if (!e.isTrusted) return;          // our own re-fire from choose()
             if (hidden) {

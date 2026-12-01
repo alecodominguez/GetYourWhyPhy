@@ -16,7 +16,7 @@ Our full paper, detailing the distributed software architecture, network normali
 * **[View LaTeX Source Files](./paper/)**
 
 ## Setup for Contributors
-The users gain knowledge on campus WiFi in exchange for their current WiFi information and Campus building location. Follow these steps:
+The users gain knowledge on campus WiFi in exchange for their current WiFi information and Campus building location. Reports are only accepted from UA's campus network (campus Wi-Fi), so run the tools while connected to it. Follow these steps:
 
 ### 1. Install Dependencies
 You will need Python 3 and a few libraries. Run the following command in your terminal:
@@ -42,7 +42,7 @@ python passive_monitor.py uninstall                       # remove it
 Opt-in only, visibly running, network-liveness only (no traffic inspection) - see the top of `passive_monitor.py` for the full transparency notes. For a menu-bar/tray status indicator: `pip install -r requirements-monitor.txt` first. If the building can't be auto-detected from the Wi-Fi access point, the installed service has nobody to ask, so confirm it works with `run` first.
 
 ### 4. (Optional) No install at all - WhyPhy Web Lite
-For a 30-second throughput/latency check with nothing to download, visit [whyphy.app/lite](https://whyphy.app/lite). It covers less ground than the full tool (no BSSID auto-mapping, no real jitter/packet-loss), but there's nothing to install and no OS security warning.
+For a 30-second throughput/latency check with nothing to download, visit [whyphy.app/lite](https://whyphy.app/lite). It covers less ground than the full tool (no BSSID auto-mapping, no real jitter/packet-loss), but there's nothing to install and no OS security warning. It can use your browser's location to fill in your building; the coordinates stay in your browser and only the building name is sent.
 
 ## Developer Setup (Server-side)
 To run the central server on your own machine (needed to be running in real-time to gather data):
@@ -60,6 +60,10 @@ To run the central server on your own machine (needed to be running in real-time
     ```bash
     uvicorn server:app --host 0.0.0.0 --port 8000
     ```
+    The server only accepts reports from UA's network (`campus_network.py`), so local test submissions are rejected with a 403. To test locally, allow your own machine:
+    ```bash
+    WHYPHY_CAMPUS_NETWORKS=127.0.0.1/32,::1/128 uvicorn server:app --host 0.0.0.0 --port 8000
+    ```
 4.  **Production deployment:** for the live `whyphy.app` deployment, see `deploy/README.md` — it covers hosting on an always-on VPS with Caddy + automatic HTTPS. For updating the live server after a push, see `docs/UPDATING.md`.
 
 ## Data & Analysis
@@ -67,6 +71,15 @@ The project stores logs in a SQLite database (`data/campus_wifi.db`, created aut
 * Generate a "Leaderboard" of the fastest campus buildings.
 * Identify consistent dead zones in older campus infrastructure.
 * **Potentially:** Build a Machine Learning model to predict network congestion based on the day of the week and time.
+
+## Known Limitations
+* **"On UA's network" is not "on campus."** The server accepts reports by checking the sender's IP address against UA's network ranges (`campus_network.py`). Someone off campus connected to the UA VPN also gets a UA address and passes the check, even though their result measures their home internet plus the VPN.
+* **The building is still self-reported.** The network check proves a report came from UA's network, not which building it came from. The desktop client's BSSID mapping and Web Lite's location lookup help, but a contributor can still pick a different building.
+* **Web Lite's location is approximate.** Phones usually locate within about 5-20 m; laptops (Wi-Fi based) more like 20-100 m. Lite fills in the closest building and offers the next closest as one-tap corrections, so double-check it between neighboring buildings.
+* **Some buildings have no outline for location lookup.** `static/campus-buildings.json` (from UA's public campus map, plus OpenStreetMap for UAMC and the Visitor Center) covers 127 of the 141 buildings. Missing: restaurants inside other buildings (85 North, Cactus Grill, Radicchio, Slot Canyon Café), the Nanofabrication Core Facility, and Abrams, Biomedical Research Lab, Chavez, Comstock, Corleone Center, Geronimo, Jimenez Field, Sancet Stadium and Sierra. These can still be typed in by hand.
+* **UA's IP ranges are a fixed list.** `campus_network.py` uses UA's published geofeed as of Dec 2026. If UA adds network ranges, on-campus reports from them will be rejected until the list is updated (or `WHYPHY_CAMPUS_NETWORKS` is set on the server).
+* **Reports from before Dec 2026 were never network-checked.** They were recorded by the maintainers and are kept and shown as trusted (`campus_network` is empty for those rows).
+* **Older desktop downloads show a vague error off campus.** Builds from before Dec 2026 report a rejected off-campus submission as "Server error: 403"; rebuild the macOS/Windows downloads to get the clearer message.
 
 ---
 *Maintained by Aleco Dominguez, Jaden Beil, RJ Edwards | University of Arizona*
