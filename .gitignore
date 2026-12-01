@@ -9,3 +9,4 @@ dist/
 .vscode/*.bak
 data/legacy_bssid_review.csv
 CLAUDE.md
+*.local.md
