@@ -222,6 +222,97 @@
             font-weight: normal;
             border-bottom: 1px dotted #0C234B;
         }
+        /* ---------- Phones ---------- */
+        @media (max-width: 640px) {
+            main {
+                margin: 16px 12px;
+            }
+
+            .card {
+                padding: 16px;
+            }
+
+            .site-footer {
+                padding: 8px 16px 32px;
+            }
+
+            .subtitle {
+                font-size: 1rem;
+            }
+
+            .contribute-box {
+                padding: 16px 12px;
+            }
+
+            .download-buttons {
+                flex-direction: column;
+            }
+
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .average-card > div:first-child {
+                margin-right: 12px !important;
+            }
+
+            /* Recent-reports table becomes one card per report */
+            table, tbody, tr, td {
+                display: block;
+                width: 100%;
+            }
+
+            thead {
+                display: none;
+            }
+
+            tbody tr {
+                border: 1px solid #ddd;
+                border-left: 5px solid #0C234B;
+                border-radius: 8px;
+                margin-bottom: 12px;
+                padding: 4px 12px;
+                box-sizing: border-box;
+            }
+
+            tbody tr:nth-child(even) {
+                background-color: white;
+            }
+
+            td {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 12px;
+                padding: 8px 0;
+                text-align: right;
+                box-sizing: border-box;
+            }
+
+            td::before {
+                content: attr(data-label);
+                font-weight: bold;
+                color: #0C234B;
+                text-align: left;
+                flex-shrink: 0;
+            }
+
+            tbody tr td:last-child {
+                border-bottom: none;
+            }
+
+            /* Location is the card's title, so no label */
+            td:first-child {
+                display: block;
+                text-align: left;
+                font-size: 1.05rem;
+                color: #AB0520;
+            }
+
+            td:first-child::before {
+                content: none;
+            }
+        }
     </style>
 </head>
 <body>
@@ -233,7 +324,7 @@
         <details>
         <summary>Submit a WhyPhy report</summary>
         <p>Download the tool on your PC, <a href="https://map.arizona.edu/" target="_blank" rel="noopener noreferrer">enter your building</a>, and help map the UofA! Simple.</p>
-        <div style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
+        <div class="download-buttons" style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
             <a href="/downloads/WhyPhy_Mac.zip" download class="btn"
                style="background-color: #AB0520; color: white; padding: 12px 25px;">
                 Get WhyPhy for macOS
@@ -346,11 +437,11 @@
         <tbody>
         {% for log in logs %}
         <tr>
-            <td>{{ log.location }}</td>
-            <td>{{ log.download }} Mbps</td>
-            <td>{{ log.upload }} Mbps</td>
-            <td>{{ log.latency }} ms</td>
-            <td>
+            <td data-label="Location">{{ log.location }}</td>
+            <td data-label="Download">{{ log.download }} Mbps</td>
+            <td data-label="Upload">{{ log.upload }} Mbps</td>
+            <td data-label="Latency">{{ log.latency }} ms</td>
+            <td data-label="WhyPhy Score">
 						{% if log.score is not none %}
 						<span class="badge {% if log.score >= 80 %}status-fast{% elif log.score >= 50 %}status-average{% else %}status-slow{% endif %}"
 						      {% if log.jitter_valid == false or log.packet_loss_valid == false %}title="Scored without {{ 'jitter' if log.jitter_valid == false }}{{ ' and ' if log.jitter_valid == false and log.packet_loss_valid == false }}{{ 'packet loss' if log.packet_loss_valid == false }}: that measurement was unreliable on this client version."{% endif %}>
@@ -360,7 +451,7 @@
 						<span style="color: #999;">&mdash;</span>
 						{% endif %}
             </td>
-            <td>
+            <td data-label="Device-Adjusted">
                 {% if log.score_adjusted is not none %}
                 <span class="badge {% if log.score_adjusted >= 80 %}status-fast{% elif log.score_adjusted >= 50 %}status-average{% else %}status-slow{% endif %}"
                       title="{{ log.device_wifi_standard }} adapter">
@@ -370,7 +461,7 @@
                 <span style="color: #999;">&mdash;</span>
                 {% endif %}
             </td>
-            <td>
+            <td data-label="Reported">
 						<span class="time-ago"
                               data-timestamp="{{ log.timestamp|utc_iso }}">
 							{{ log.timestamp|utc_iso }}
