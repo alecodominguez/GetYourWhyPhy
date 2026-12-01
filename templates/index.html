@@ -22,6 +22,29 @@
             padding: 12px 40px 40px;
         }
 
+        .site-footer .subtitle {
+            margin-bottom: 8px;
+        }
+
+        .site-footer .footer-link {
+            margin: 0 0 20px;
+        }
+
+        /* Web Lite button: white with red lettering and a blue outline,
+           like the UofA block A. */
+        .btn-lite {
+            background-color: white;
+            color: #AB0520;
+            border: 3px solid #0C234B;
+            padding: 9px 22px;   /* 12px 25px minus the border, so it matches the other two */
+        }
+
+        .btn-lite:hover {
+            opacity: 1;
+            background-color: #AB0520;
+            color: white;
+        }
+
         .site-footer img {
             height: 56px;
             width: auto;
@@ -343,17 +366,10 @@
         <p style="font-size: 0.8em; color: #666; margin-top: 15px;">
             Windows --> "More Info" > "Run anyway".
         </p>
-        <p style="font-size: 1.0em; color: #000000; margin-top: 15px;">
-            Learn more and download the source code from our <a href="https://github.com/alecodominguez/GetYourWhyPhy" target="_blank" rel="noopener noreferrer">GitHub</a>
-            Repository.
-        </p>
-        <p style="font-size: 0.9em; color: #666; margin-top: 15px;">
-            Don't want to install anything? Try
-            <a href="/lite">WhyPhy Web Lite</a> - a quick 30-second throughput
-            check right in your browser. It covers less ground than the full
-            tool (no BSSID auto-mapping, no real jitter/packet-loss), but
-            there's nothing to download.
-        </p>
+        <p style="margin-top: 25px;">Don't want to install anything? Try our web version below.</p>
+        <div class="download-buttons" style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
+            <a href="/lite" class="btn btn-lite">Try WhyPhy Web Lite</a>
+        </div>
         </details>
     </div>
 
@@ -476,6 +492,9 @@
 
 <footer class="site-footer">
     <p class="subtitle">By UofA students, for UofA students</p>
+    <p class="footer-link">
+        Learn more in our <a href="https://github.com/alecodominguez/GetYourWhyPhy" target="_blank" rel="noopener noreferrer">GitHub</a> Repository
+    </p>
     <img src="/static/brand/whyphy-logo-horizontal-light.svg" alt="WhyPhy" height="56">
 </footer>
 
