@@ -16,7 +16,7 @@ CAMPUS_BUILDINGS = [
     "Graham", "Greenlee", "Harshbarger", "Harvill", "Haury", "Herring",
     "Highland Commons", "Highland Ave. Garage", "Hillenbrand Stadium",
     "Hopi", "Huachuca", "Jefferson Gymnasium", "Jimenez Field",
-    "Kaibab", "Keating", "Koffler", "Kuiper", "La Aldea", "Law", "LSB",
+    "Kaibab", "Keating", "Koffler", "Kuiper", "La Aldea", "Law", "Likins", "LSB",
     "Main Library", "Science & Engineering Library", "Life Sciences South",
     "Marshall", "Math", "Math East", "Maricopa", "Marley", "MLK",
     "McClelland", "McClelland Park", "McKale Memorial Center",
@@ -30,7 +30,7 @@ CAMPUS_BUILDINGS = [
     "Social Sciences", "Sonora", "Steward Observatory", "South Rec",
     "North REC", "Honors", "Cactus Grill", "85 North", "Slot Canyon Café", "Radicchio",
     "Student Union Memorial Center", "Tyndall Ave. Garage", "Udall Center",
-    "UAMC", "Vet. Sci. & Microbiology", "Visitor Center", "Yavapai", "Yuma",
+    "UAMC", "Vet. Sci. & Microbiology", "Villa del Puente", "Visitor Center", "Yavapai", "Yuma",
     "Cole and Jeannie Davis Sports Center", "Nanofabrication Core Facility"
 ]
 
@@ -81,6 +81,10 @@ ALIASES = {
     "fab": "Nanofabrication Core Facility",
     "nano fabrication": "Nanofabrication Core Facility",
     "nano fabrication center": "Nanofabrication Core Facility",
+    "likins hall": "Likins",
+    "likins residence hall": "Likins",
+    "villa puente": "Villa del Puente",
+    "vdp": "Villa del Puente",
 }
 
 
