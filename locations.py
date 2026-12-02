@@ -11,7 +11,7 @@ CAMPUS_BUILDINGS = [
     "Civil Engineering", "Cochise", "Coconino", "Colonia de la Paz",
     "Communications", "Computer Center", "Comstock", "Corleone Center",
     "Coronado", "DeConcini ENRB", "Douglass", "Drachman", "Drama",
-    "ECE", "Education", "Education North (EDC)", "El Portal", "Eller Theater", "Engineering",
+    "ECE", "Education", "ETA Rainwater Garden", "Education North (EDC)", "El Portal", "Eller Theater", "Engineering",
     "Flandrau", "Forbes", "Geronimo", "Gila", "Gittings", "Gould-Simpson",
     "Graham", "Greenlee", "Harshbarger", "Harvill", "Haury", "Herring",
     "Highland Commons", "Highland Ave. Garage", "Hillenbrand Stadium",
@@ -85,6 +85,17 @@ ALIASES = {
     "likins residence hall": "Likins",
     "villa puente": "Villa del Puente",
     "vdp": "Villa del Puente",
+    # Rain garden run by Epsilon Eta, next to the Civil Engineering building.
+    "epsilon eta rainwater garden": "ETA Rainwater Garden",
+    "epsilon eta rain garden": "ETA Rainwater Garden",
+    "epsilon eta garden": "ETA Rainwater Garden",
+    "epsilon eta": "ETA Rainwater Garden",
+    "eta rain garden": "ETA Rainwater Garden",
+    "eta garden": "ETA Rainwater Garden",
+    "eta": "ETA Rainwater Garden",
+    "rainwater garden": "ETA Rainwater Garden",
+    "rain garden": "ETA Rainwater Garden",
+    "civil engineering garden": "ETA Rainwater Garden",
 }
 
 
