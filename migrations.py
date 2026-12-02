@@ -171,11 +171,11 @@ _BUILDING_COLUMNS = [
 ]
 
 
-def _migration_2_building_renames(conn, db_path, log):
-    """Dec 2026: "Student Recreation Center" is now "South Rec"."""
+def _rename_buildings(conn, renames):
+    """Rename stored building names in every building column."""
     tables = _tables(conn)
     summary = {}
-    for old, new in BUILDING_RENAMES_V2.items():
+    for old, new in renames.items():
         for table, col in _BUILDING_COLUMNS:
             if table not in tables or col not in _columns(conn, table):
                 continue
@@ -189,6 +189,22 @@ def _migration_2_building_renames(conn, db_path, log):
             if leftover:
                 summary[f"{table}.{col}: duplicate '{old}' rows removed"] = leftover
     return summary
+
+
+def _migration_2_building_renames(conn, db_path, log):
+    """Dec 2026: "Student Recreation Center" is now "South Rec"."""
+    return _rename_buildings(conn, BUILDING_RENAMES_V2)
+
+
+# Second round of renames (v4).
+BUILDING_RENAMES_V4 = {
+    "PSU": "Global Center",
+}
+
+
+def _migration_4_building_renames(conn, db_path, log):
+    """Dec 2026: the Park Student Union ("PSU") is now the Global Center."""
+    return _rename_buildings(conn, BUILDING_RENAMES_V4)
 
 
 def _migration_3_campus_network(conn, db_path, log):
@@ -208,6 +224,8 @@ MIGRATIONS = [
      _migration_2_building_renames),
     (3, "Dec 2026 campus network check: wifi_logs.campus_network",
      _migration_3_campus_network),
+    (4, "Dec 2026 building renames: PSU -> Global Center",
+     _migration_4_building_renames),
 ]
 
 
