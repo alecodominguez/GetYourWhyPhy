@@ -1,0 +1,109 @@
+"""Offline tests for WhyPhy.py's main flow. Every network call is faked:
+nothing here runs a speed test, pings, or posts to whyphy.app."""
+import pytest
+
+import WhyPhy
+import speed_engine
+
+
+def make_result(**overrides):
+    fields = dict(
+        download_mbps=250.0, upload_mbps=40.0, latency_ms=12.5, jitter_ms=1.2,
+        latency_loaded_ms=48.0, st_ping_ms=21.7, server_id=1234,
+        server_sponsor="Test ISP", server_name="Tucson, AZ", server_distance_km=3.1,
+        bytes_received=50_000_000, bytes_sent=10_000_000, attempts=1, duration_s=25.0,
+    )
+    fields.update(overrides)
+    return speed_engine.SpeedResult(**fields)
+
+
+@pytest.fixture
+def client(monkeypatch):
+    """Fake every outside call; record prompts and exports."""
+    state = {"prompts": [], "exports": [], "answers": ["Main Library", ""]}
+
+    def fake_input(prompt=""):
+        state["prompts"].append(prompt)
+        if not state["answers"]:
+            raise EOFError
+        return state["answers"].pop(0)
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr(WhyPhy, "get_signal_info", lambda: ("UAWiFi", "80%", "aa:bb:cc:dd:ee:ff"))
+    monkeypatch.setattr(WhyPhy.bssid_resolver, "resolve_building", lambda bssid: None)
+    monkeypatch.setattr(WhyPhy, "measure_jitter", lambda *a, **k: 3.0)
+    monkeypatch.setattr(WhyPhy, "measure_packet_loss", lambda *a, **k: 0.0)
+    monkeypatch.setattr(WhyPhy.device_profile, "get_device_profile",
+                        lambda: {"os": "macOS", "wifi_standard": "Wi-Fi 6"})
+    monkeypatch.setattr(WhyPhy, "export_to_server",
+                        lambda data, building, source="native": state["exports"].append((data, building)))
+    return state
+
+
+def enter_prompt_reached(state):
+    return any("Press Enter to close" in p for p in state["prompts"])
+
+
+def test_success_exports_engine_latency_and_metadata(client, monkeypatch, capsys):
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: make_result())
+    WhyPhy.main()
+    (data, building), = client["exports"]
+    assert building == "Main Library"
+    assert data["latency"] == 12.5                     # engine RTT, not st_ping_ms
+    for field in WhyPhy.SPEED_META_FIELDS:
+        assert field in data
+    assert data["st_ping_ms"] == 21.7 and data["server_id"] == 1234
+    out = capsys.readouterr().out
+    assert "Latency under load" in out and "48.0 ms" in out
+    assert enter_prompt_reached(client)
+
+
+def test_no_server_prints_message_skips_upload_and_waits(client, monkeypatch, capsys):
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: None)
+    WhyPhy.main()
+    assert client["exports"] == []
+    assert "Couldn't reach a speed test server" in capsys.readouterr().out
+    assert enter_prompt_reached(client)
+
+
+def test_unexpected_error_keeps_window_open(client, monkeypatch, capsys):
+    def boom():
+        raise RuntimeError("wifi went away")
+    monkeypatch.setattr(WhyPhy, "measure_speed", boom)
+    WhyPhy.main()
+    out = capsys.readouterr().out
+    assert "Something went wrong" in out and "RuntimeError" in out
+    assert "Traceback" not in out
+    assert client["exports"] == []
+    assert enter_prompt_reached(client)
+
+
+def test_closed_stdin_does_not_raise(client, monkeypatch):
+    # A PyInstaller smoke test with stdin closed (./dist/WhyPhy < /dev/null)
+    # hits EOF at the building prompt and again at the Enter prompt.
+    client["answers"] = []
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: make_result())
+    WhyPhy.main()                                       # must not raise
+    assert client["exports"] == []
+
+
+def test_export_payload_carries_v3_fields(monkeypatch):
+    sent = {}
+
+    class FakeResponse:
+        status_code = 200
+        def json(self):
+            return {"status": "success"}
+
+    def fake_post(url, json, timeout):
+        sent.update(json)
+        return FakeResponse()
+
+    monkeypatch.setattr(WhyPhy.requests, "post", fake_post)
+    monkeypatch.setattr(WhyPhy.contributor, "get_contributor_id", lambda: "test-id")
+    data = {"download": 1, "upload": 1, "latency": 10, "jitter": None, "packet_loss": None,
+            "score": 50, "ssid": "x", "server_id": 1234, "engine": "speedtest-cli/2.1.3"}
+    WhyPhy.export_to_server(data, "Main Library")
+    assert sent["client_version"] == 3
+    assert sent["server_id"] == 1234 and sent["engine"] == "speedtest-cli/2.1.3"
+    assert set(WhyPhy.SPEED_META_FIELDS) <= set(sent)

@@ -187,14 +187,12 @@ def run_full_benchmark(building):
     votes, and the leaderboard averages per contributor first, so one monitor
     running every 30 minutes counts as one contributor, not ~48 reports a day.
     """
-    download, upload, latency = WhyPhy.measure_speed()
-    # speedtest-cli returns 1800000.0 ms when none of its latency probes got a
-    # reply (3 x 3600 s / 6). That's a failed test, not a reading - skip it
-    # rather than uploading it (the server would reject it anyway).
-    if latency is None or latency <= 0 or latency >= 10_000:
-        print(f"[monitor] Skipping benchmark: latency {latency} ms means the speed test failed.")
+    speed = WhyPhy.measure_speed()
+    # None = no speed test server answered (speed_engine already retried).
+    if speed is None:
+        print("[monitor] Skipping benchmark: the speed test couldn't reach a server.")
         return
-    raw = {"download": download, "upload": upload, "latency": latency,
+    raw = {"download": speed.download_mbps, "upload": speed.upload_mbps, "latency": speed.latency_ms,
            "jitter": WhyPhy.measure_jitter(), "packet_loss": WhyPhy.measure_packet_loss()}
     profile = device_profile.get_device_profile()
     payload = dict(raw)
@@ -205,6 +203,7 @@ def run_full_benchmark(building):
     ssid, _, bssid = WhyPhy.get_signal_info()
     payload["ssid"] = ssid
     payload["bssid"] = bssid
+    payload.update({k: getattr(speed, k) for k in WhyPhy.SPEED_META_FIELDS})
     WhyPhy.export_to_server(payload, building, source="passive")
 
 

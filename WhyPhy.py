@@ -1,4 +1,4 @@
-"""
+r"""
 File: WhyPhy.py
 Purpose: This file mainly gets the current WiFi data from the connection between any given device
 in the form of ssid, signal strength, upload speed, download speed, and latency using the 3rd party library
@@ -9,6 +9,19 @@ these into a single value. We take this values, convert them to a value within a
 finally apply them to a weighted scale to have an accurate final value of WiFi quality. This file
 prints the individual WiFi assesment report for the user to see. Lastly, we take the adapted raw
 data and export it to the server as a "request".
+
+CHANGELOG (Dec 2026, client version 3 - speed engine):
+  - The speed test now runs through speed_engine.py: retries with backoff, a
+    per-attempt deadline and a total time budget, and a latency check BEFORE
+    download/upload instead of after.
+  - Latency is now the median TCP-connect round-trip time to the test server.
+    speedtest-cli's own figure (one new HTTPS connection per probe, summed and
+    divided by 6) came out ~1.5-2x the real RTT. It is still sent as
+    st_ping_ms so the server can keep older rows comparable.
+  - Also sent: the test server (id, sponsor, distance), latency under load,
+    bytes moved, the number of attempts and the engine name.
+  - A failed speed test or any unexpected error prints a message and the
+    window stays open until Enter (it used to crash and close).
 
 CHANGELOG (Nov 2026, data-quality pass):
   - measure_jitter() parsed only the last ping line, so jitter was always 0.0.
@@ -58,9 +71,10 @@ import scoring
 os.environ['SSL_CERT_FILE'] = certifi.where()
 
 # DEPENDENCIES
-# ensure speedtest.cli is installed. We catch the error to help the user install it.
+# ensure speedtest.cli is installed (speed_engine imports it). We catch the
+# error to help the user install it.
 try:
-    import speedtest
+    import speed_engine
 except ImportError:
     print(
         "Missing dependency. Install all dependencies by running ")
@@ -74,19 +88,22 @@ from scoring import WEIGHTS, THRESHOLDS, clamp, score_metric  # noqa: E402  (re-
 
 # Bumped whenever the measurement code changes in a way the server should know
 # about. 2 = jitter/packet-loss parsing fixed (Nov 2026); clients that send no
-# version are treated as having the old parsing bugs.
-CLIENT_VERSION = 2
+# version are treated as having the old parsing bugs. 3 = speed_engine:
+# latency is the median TCP-connect RTT, plus test-server metadata (Dec 2026).
+CLIENT_VERSION = 3
+
+# Fields from speed_engine.SpeedResult that are uploaded alongside the metrics.
+SPEED_META_FIELDS = ("server_id", "server_sponsor", "server_distance_km",
+                     "latency_loaded_ms", "st_ping_ms", "engine",
+                     "bytes_received", "bytes_sent", "attempts")
+
 
 # NETWORK MEASUREMENT FUNCTIONS
 def measure_speed():
-    """Uses the speedtest-cli to find the nearest server and test throughput."""
-    st = speedtest.Speedtest(secure=True)
-    st.get_best_server()
-    # speedtest-cli returns bits, we divide by 1M to get Megabits (Mbps)
-    dl = st.download() / 1_000_000
-    ul = st.upload() / 1_000_000
-    latency = st.results.ping
-    return round(dl, 2), round(ul, 2), round(latency, 2)
+    """Runs the speed test through speed_engine (retries, deadline, server
+    metadata). Returns a speed_engine.SpeedResult, or None if no speed test
+    server could be reached. Never raises."""
+    return speed_engine.run_speedtest()
 
 
 def measure_jitter(host="8.8.8.8", count=10):
@@ -259,6 +276,8 @@ def export_to_server(data, location_name, source="native"):
         "client_version": CLIENT_VERSION,
         "source": source,
     }
+    # Speed test metadata (client version 3+). Older servers ignore these.
+    payload.update({k: data.get(k) for k in SPEED_META_FIELDS})
 
     try:
         response = requests.post(URL, json=payload, timeout=10)
@@ -281,6 +300,24 @@ def export_to_server(data, location_name, source="native"):
 
 # MAIN EXECUTION
 def main():
+    """Runs one test. Whatever happens, the window stays open until Enter, so a
+    double-clicked client never vanishes before the user can read why."""
+    try:
+        run_once()
+    except KeyboardInterrupt:
+        print("\n[!] Cancelled.")
+        return
+    except Exception as e:
+        print(f"\n[!] Something went wrong and the test stopped ({type(e).__name__}: {e}).")
+        print("    Nothing was uploaded. Please try again.")
+    # keeps terminal open so user can view personalized report
+    try:
+        input("\nPress Enter to close this window...")
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
+def run_once():
     # 1. Initialization and Signal Check
     ssid, signal, bssid = get_signal_info()
     print("-" * 30)
@@ -300,11 +337,12 @@ def main():
 
     # 2. Data Gathering
     print("[1/3] Speed Test...")
-    download, upload, latency = measure_speed()
-
-    if latency <= 0 or latency >= 10_000:
-      print("Speed test couldn't reach a server (latency check failed). Try again.")
-      return
+    speed = measure_speed()
+    if speed is None:
+        print("\n[!] Couldn't reach a speed test server, so nothing was measured or uploaded.")
+        print("    Check that you're connected to Wi-Fi, then try again.")
+        return
+    download, upload, latency = speed.download_mbps, speed.upload_mbps, speed.latency_ms
 
     print("[2/3] Jitter...")
     jitter = measure_jitter()
@@ -350,6 +388,11 @@ def main():
         s = sub_scores[metric]
         print(f"  {name:<18} {measured:>12}   [{bar(s, 20)}] {s:5.1f}/100  (weight {w}%)")
 
+    loaded = f"{speed.latency_loaded_ms} ms" if speed.latency_loaded_ms is not None else "n/a"
+    print(f"  {'Latency under load':<18} {loaded:>12}   (not scored: latency while downloading)")
+    print(f"  Test server: {speed.server_sponsor} ({speed.server_name}), "
+          f"{speed.server_distance_km} km away")
+
     print(SEP)
     print(f"  OVERALL SCORE: {total}/100 [{letter}] - {label}")
     print(f"  {bar(total, 50)}")
@@ -369,14 +412,12 @@ def main():
         export_data["score_adjusted"] = score_adjusted
         export_data["device_os"] = profile["os"]
         export_data["device_wifi_standard"] = profile["wifi_standard"]
+        export_data.update({k: getattr(speed, k) for k in SPEED_META_FIELDS})
 
         # /log-wifi also records this run as this contributor's BSSID vote.
         export_to_server(export_data, matched_building)
     else:
         print(f"\n[!] '{location_name}' isn't a recognized UofA building, so this run wasn't uploaded.")
-
-    # keeps terminal open so user can view personalized report
-    input("\nPress Enter to close this window...")
 
 if __name__ == "__main__":
     main()
