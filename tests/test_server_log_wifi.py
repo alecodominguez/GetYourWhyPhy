@@ -132,7 +132,7 @@ def test_dry_run_with_several_pending_migrations_changes_nothing(tmp_path):
     conn.commit()
     conn.close()
     results = migrations.upgrade(str(db), dry_run=True, log=lambda *a: None)
-    assert set(results) == {5, 6}
+    assert set(results) == {5, 6, 7}
     conn = sqlite3.connect(db)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(wifi_logs)")}
     assert "latency_method" not in cols and "score_legacy" not in cols

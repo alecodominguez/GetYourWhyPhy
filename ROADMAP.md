@@ -61,6 +61,16 @@ DNS, or other on-device activity. That boundary should stay fixed even as
 this feature matures; it's the difference between a Wi-Fi mapping tool and
 something that looks like spyware to the person running it.
 
+**Registered probes (Dec 2026, server side):** project-owned devices left
+in fixed spots, registered with `manage_probes.py` and identified by an
+`X-Probe-Token`. The server stores their reports as `source = 'probe'` for
+the registered building (the request can't move it), ranks them in a
+separate "Automated monitoring" section over the last 7 days, keeps them out
+of the recent-reports table and BSSID voting, and lists each probe's
+`last_seen` / `stale` in `/admin/status`. Volunteer `passive` runs are
+unchanged. Same boundary as above: visible, liveness + benchmark only.
+Client side still to do: `passive_monitor.py` sending the token.
+
 **Still needed:**
 - A proper OS service wrapper so it survives logout/reboot: `launchd`
   plist on macOS, Task Scheduler on Windows, a systemd `--user` unit on

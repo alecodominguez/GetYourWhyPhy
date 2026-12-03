@@ -395,7 +395,7 @@
 
     {# Each card is an average of per-contributor averages (see LEADERBOARD_SQL
        in server.py), so one person running many tests counts once. #}
-    {% macro stat_cards(stats) %}
+    {% macro stat_cards(stats, probe=false) %}
         <div class="stats-grid">
             {% for stat in stats %}
             {% set score = stat.avg_score|default(0) %}
@@ -405,10 +405,21 @@
             <div class="average-card">
                 <div style="flex-grow: 1; margin-right: 20px;">
                     <strong>{{ stat.location }}</strong>
+                    {% if probe %}
+                    <small>({{ stat.test_count }} reading{{ "s" if stat.test_count != 1 }} from {{ stat.contributor_count }} probe{{ "s" if stat.contributor_count != 1 }}, last {{ probe_window_days }} days)</small>
+                    {% else %}
                     <small>({{ stat.test_count }} report{{ "s" if stat.test_count != 1 }} from {{ stat.contributor_count }} contributor{{ "s" if stat.contributor_count != 1 }})</small>
+                    {% endif %}
                     {% if adjusted is not none %}
                     <small class="adjusted-note" title="Average score after adjusting for each contributor's Wi-Fi hardware generation.">
                         &middot; device-adjusted avg: {{ "%.1f"|format(adjusted) }}
+                    </small>
+                    {% endif %}
+                    {% if probe and stat.latest %}
+                    {% set last_score = stat.latest[score_attr] %}
+                    <small class="probe-latest">
+                        &middot; last reading{% if last_score is not none %} {{ "%.1f"|format(last_score) }}{% endif %},
+                        <span class="time-ago" data-timestamp="{{ stat.latest.timestamp|utc_iso }}">{{ stat.latest.timestamp|utc_iso }}</span>
                     </small>
                     {% endif %}
 
@@ -431,7 +442,7 @@
         {% if leaderboard_score == "legacy" %}
         <p class="subtitle" style="font-size: 0.85em;">Since Dec 2026 the desktop app measures latency more accurately, which lowers it. So that newer reports don't outrank older ones just for that, these averages score every report with the original latency method.</p>
         {% endif %}
-        {% if native_stats or lite_stats %}
+        {% if native_stats or lite_stats or probe_stats %}
             {% if native_stats %}
             <h3>WhyPhy client <small>(measured against the nearest speedtest.net server)</small></h3>
             {{ stat_cards(native_stats) }}
@@ -439,6 +450,10 @@
             {% if lite_stats %}
             <h3>Web Lite <small>(browser test to whyphy.app &mdash; a different network path, so ranked separately)</small></h3>
             {{ stat_cards(lite_stats) }}
+            {% endif %}
+            {% if probe_stats %}
+            <h3>Automated monitoring <small>(WhyPhy probes in fixed spots, testing every 30 minutes &mdash; ranked separately from crowdsourced reports)</small></h3>
+            {{ stat_cards(probe_stats, probe=true) }}
             {% endif %}
         {% else %}
         <p>No campus data collected yet. Be the first to submit a report!</p>
