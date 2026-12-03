@@ -230,7 +230,11 @@ wasn't recorded; and that jitter/loss took two separate ping runs to 8.8.8.8.
   per-attempt deadline plus a total time budget, a latency check *before*
   throughput, median TCP-connect RTT as latency, jitter from the same
   samples, latency under load, and test-server metadata. Returns a result
-  or `None`; never raises.
+  or `None`; never raises. If none of the 5 closest servers answers it tries
+  the next 5, up to 15, and dead pinned servers fall back to auto-selection:
+  since Dec 2026 some Ookla servers answer speedtest-cli's HTTP protocol with
+  HTTP 500 on every endpoint (seen on all 5 servers closest to a home
+  connection placed in Denver).
 - `WhyPhy.py` - uses it, never closes the window on failure, scores jitter
   from the engine, and measures packet loss with one 20-ping run.
   `collect_measurements()` / `build_export()` are shared with
@@ -261,6 +265,11 @@ wasn't recorded; and that jitter/loss took two separate ping runs to 8.8.8.8.
 `speedtest-cli --secure --list` run on campus, rebuild both desktop
 downloads (client version 3), and switch the leaderboard to `current` once
 most reports are v3.
+
+**Risk:** speedtest-cli has been unmaintained since 2021 and Ookla is moving
+servers to a setup it can't use. If the servers near campus move too, the
+desktop app stops measuring - which makes the librespeed-cli engine below the
+real fix, not just an option.
 
 **Later (not started):**
 - **Engine abstraction** - an `engines/` package with one interface that

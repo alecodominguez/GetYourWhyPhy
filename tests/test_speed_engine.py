@@ -69,6 +69,8 @@ class Script:
         self.get_servers_calls = []
         self.download_calls = 0
         self.upload_calls = 0
+        self.probed_batches = []
+        self.batches_before_this_instance = 0
 
     def behaviour(self, n):
         return self.attempts[min(n, len(self.attempts) - 1)]
@@ -91,6 +93,8 @@ def fake_speedtest(monkeypatch, tcp_server):
             self.b = script.behaviour(self.n)
             self.shutdown = shutdown_event
             self.results = FakeResults()
+            self.closest = []
+            script.batches_before_this_instance = len(script.probed_batches)
             if self.b.get("config_error"):
                 raise speedtest.ConfigRetrievalError("HTTP Error 403: Forbidden")
 
@@ -104,14 +108,25 @@ def fake_speedtest(monkeypatch, tcp_server):
                 raise speedtest.NoMatchedServers()
             return {}
 
+        closest = None   # set per instance below, like speedtest-cli's list
+
         def get_closest_servers(self, limit=5):
-            return []
+            # Like speedtest-cli 2.1.3: appends to self.closest, never clears it.
+            if self.closest is None:
+                self.closest = []
+            pool = self.b.get("pool", 20)
+            self.closest.extend({"id": str(1000 + i)} for i in range(min(limit, pool)))
+            return self.closest
 
         def get_best_server(self, servers=None):
+            script = holder["script"]
+            script.probed_batches.append([s["id"] for s in servers or []])
             if self.b.get("best_error"):
                 raise self.b["best_error"]
-            self.results.ping = self.b.get("ping", 42.0)
-            return {"id": "1234", "host": f"127.0.0.1:{holder['script'].port}",
+            dead = self.b.get("dead_batches", 0)
+            batch_no = len(script.probed_batches) - script.batches_before_this_instance
+            self.results.ping = 1_800_000.0 if batch_no <= dead else self.b.get("ping", 42.0)
+            return {"id": "1234", "host": f"127.0.0.1:{script.port}",
                     "sponsor": "Test ISP", "name": "Tucson, AZ", "d": 3.14159}
 
         def download(self, callback=None, threads=None):
@@ -184,6 +199,7 @@ def test_ping_sentinel_gives_none_without_running_download(fake_speedtest, sleep
     r = speed_engine.run_speedtest(preferred_ids=[], retries=2, log=quiet)
     assert r is None
     assert script.instances == 3            # first try + 2 retries
+    assert len(script.probed_batches) == 9  # 3 batches of 5 per attempt
     assert script.download_calls == 0
     assert script.upload_calls == 0
     assert sleeps == [2, 4]
@@ -254,3 +270,41 @@ def test_shutdown_event_isset_has_no_deprecation_warning():
         assert ev.isSet() is False
         ev.set()
         assert ev.isSet() is True
+
+
+# ---------------------------------------------------------------------------
+# Fallback past dead servers (Dec 2026: some Ookla servers return HTTP 500)
+# ---------------------------------------------------------------------------
+def test_dead_closest_batch_falls_back_to_next_five(fake_speedtest, sleeps):
+    script = fake_speedtest(attempts=[{"dead_batches": 1}])
+    r = speed_engine.run_speedtest(preferred_ids=[], log=quiet)
+    assert r is not None and r.attempts == 1
+    assert script.probed_batches == [["1000", "1001", "1002", "1003", "1004"],
+                                     ["1005", "1006", "1007", "1008", "1009"]]
+    assert sleeps == []                     # no retry needed
+
+
+def test_at_most_fifteen_servers_are_tried(fake_speedtest, sleeps):
+    script = fake_speedtest(attempts=[{"dead_batches": 99}])
+    logs = []
+    r = speed_engine.run_speedtest(preferred_ids=[], retries=0, log=logs.append)
+    assert r is None
+    assert [len(b) for b in script.probed_batches] == [5, 5, 5]
+    assert "15 closest" in logs[0]
+
+
+def test_short_server_list_makes_partial_batches(fake_speedtest, sleeps):
+    script = fake_speedtest(attempts=[{"pool": 7, "dead_batches": 1}])
+    r = speed_engine.run_speedtest(preferred_ids=[], log=quiet)
+    assert r is not None
+    assert [len(b) for b in script.probed_batches] == [5, 2]
+
+
+def test_dead_pinned_servers_fall_back_to_auto_select(fake_speedtest, sleeps):
+    # Pinned list has 2 servers (pool=2 stands in for get_servers(ids)); both dead.
+    script = fake_speedtest(attempts=[{"pool": 2, "dead_batches": 1}])
+    r = speed_engine.run_speedtest(preferred_ids=[1000, 1001], log=quiet)
+    assert r is not None
+    assert script.get_servers_calls == [[1000, 1001], None]
+    # The fallback probe starts from a fresh list (speedtest-cli never clears st.closest).
+    assert script.probed_batches == [["1000", "1001"], ["1000", "1001"]]

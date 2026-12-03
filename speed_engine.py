@@ -19,7 +19,11 @@ What this module does instead:
   * Retries with backoff on the failures that clear up on their own.
   * Prefers a pinned list of server IDs (consistent target across buildings),
     falling back to auto-selection if none of them are available.
-  * Checks latency before spending ~20 s on throughput.
+  * Checks latency before spending ~20 s on throughput, and if none of the 5
+    closest servers answers, tries the next 5 (up to 15). Since Dec 2026 some
+    Ookla servers no longer serve speedtest-cli's HTTP protocol at all (HTTP
+    500 on every endpoint), so a whole batch can be dead. If pinned servers
+    are all dead, it falls back to auto-selection.
   * Measures latency itself: median TCP-connect RTT to the chosen server
     (DNS resolved once, no TLS, no HTTP), plus jitter from the same samples
     and a "loaded" latency sampled while the download runs (bufferbloat).
@@ -54,6 +58,8 @@ ENGINE = f"speedtest-cli/{getattr(speedtest, '__version__', '?')}"
 PREFERRED_SERVER_IDS: list[int] = []
 
 FAILED_PING_MS = 10_000        # anything at/above this from speedtest-cli is a failed probe
+SERVER_BATCH = 5               # servers latency-probed together (speedtest-cli's default)
+MAX_SERVER_BATCHES = 3         # so at most the 15 closest servers are tried
 DEFAULT_DEADLINE_S = 90        # hard cap on one attempt (config + select + DL + UL)
 TOTAL_BUDGET_S = 180           # hard cap on all attempts plus backoff
 MIN_ATTEMPT_S = 20             # don't start an attempt with less time than this left
@@ -165,6 +171,25 @@ def _host_port(server: dict) -> tuple[str, int]:
 
 
 # ---------------------------------------------------------------------------
+# Server selection
+# ---------------------------------------------------------------------------
+def _pick_server(st):
+    """The lowest-latency server that answers speedtest-cli's latency probes,
+    trying the closest SERVER_BATCH servers first, then the next batch, up to
+    MAX_SERVER_BATCHES. None if none of them answered."""
+    # speedtest-cli appends to st.closest without clearing it; start fresh so a
+    # second call (after falling back from pinned servers) isn't polluted.
+    del st.closest[:]
+    closest = list(st.get_closest_servers(limit=SERVER_BATCH * MAX_SERVER_BATCHES))
+    batches = [closest[i:i + SERVER_BATCH] for i in range(0, len(closest), SERVER_BATCH)]
+    for batch in batches:
+        best = st.get_best_server(servers=batch)
+        if st.results.ping < FAILED_PING_MS:
+            return best
+    return None
+
+
+# ---------------------------------------------------------------------------
 # One attempt
 # ---------------------------------------------------------------------------
 def _attempt(preferred_ids, timeout, threads, deadline_s, attempt_no) -> SpeedResult:
@@ -177,20 +202,23 @@ def _attempt(preferred_ids, timeout, threads, deadline_s, attempt_no) -> SpeedRe
         # Speedtest() fetches the config in __init__, so it can raise too.
         st = speedtest.Speedtest(secure=True, timeout=timeout, shutdown_event=shutdown)
 
+        best = None
         if preferred_ids:
             try:
                 # get_servers() rewrites the list it is given; pass a copy.
                 st.get_servers(list(preferred_ids))
+                best = _pick_server(st)
             except speedtest.NoMatchedServers:
-                st.get_servers()               # none of the pinned servers listed - fall back
-        else:
+                pass                           # none of the pinned servers listed
+        if best is None:                       # no pinning, or every pinned server failed
             st.get_servers()
-        st.get_closest_servers(limit=5)
-        best = st.get_best_server()
+            best = _pick_server(st)
 
         # Fail fast: don't run 20 s of throughput against a dead server.
-        if st.results.ping >= FAILED_PING_MS:
-            raise SpeedTestFailed("no speedtest server answered the latency probes")
+        if best is None:
+            raise SpeedTestFailed(
+                f"none of the {SERVER_BATCH * MAX_SERVER_BATCHES} closest speedtest servers "
+                "answered the latency probes")
 
         family, sockaddr = _resolve(*_host_port(best))
         idle = _idle_samples(family, sockaddr)
