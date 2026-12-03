@@ -46,7 +46,6 @@ import bssid_resolver
 import contributor
 import device_profile
 import net_helpers
-import scoring
 from locations import get_standard_name
 
 CHECK_INTERVAL = 30           # seconds between lightweight gateway pings
@@ -173,23 +172,13 @@ def run_full_benchmark(building):
     votes, and the leaderboard averages per contributor first, so one monitor
     running every 30 minutes counts as one contributor, not ~48 reports a day.
     """
-    speed = WhyPhy.measure_speed()
+    measured = WhyPhy.collect_measurements(progress=lambda msg: print(f"[monitor] {msg}"))
     # None = no speed test server answered (speed_engine already retried).
-    if speed is None:
+    if measured is None:
         print("[monitor] Skipping benchmark: the speed test couldn't reach a server.")
         return
-    raw = {"download": speed.download_mbps, "upload": speed.upload_mbps, "latency": speed.latency_ms,
-           "jitter": WhyPhy.measure_jitter(), "packet_loss": WhyPhy.measure_packet_loss()}
-    profile = device_profile.get_device_profile()
-    payload = dict(raw)
-    payload["score"] = scoring.compute_score(raw)
-    payload["score_adjusted"] = scoring.compute_adjusted_score(raw, profile["wifi_standard"])
-    payload["device_os"] = profile["os"]
-    payload["device_wifi_standard"] = profile["wifi_standard"]
     ssid, _, bssid = WhyPhy.get_signal_info()
-    payload["ssid"] = ssid
-    payload["bssid"] = bssid
-    payload.update({k: getattr(speed, k) for k in WhyPhy.SPEED_META_FIELDS})
+    payload = WhyPhy.build_export(measured, ssid, bssid, device_profile.get_device_profile())
     WhyPhy.export_to_server(payload, building, source="passive")
 
 

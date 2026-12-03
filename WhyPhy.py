@@ -233,6 +233,52 @@ def get_signal_info():
     return ssid, signal, bssid
 
 
+# SHARED PIPELINE (used by run_once() below and passive_monitor.run_full_benchmark)
+def collect_measurements(progress=print):
+    """Speed test, then the two ping runs side by side. Returns a dict with
+    "speed" (speed_engine.SpeedResult), "raw" (the five scored metrics) and
+    the unscored gateway fields - or None if no speed test server answered,
+    in which case nothing should be scored or uploaded."""
+    progress("[1/2] Speed Test...")
+    speed = measure_speed()
+    if speed is None:
+        return None
+
+    progress("[2/2] Packet Loss (and the Wi-Fi hop to your router)...")
+    # Both ping runs take ~20 s, so run them side by side.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        internet = pool.submit(measure_ping_stats)
+        gateway = pool.submit(measure_gateway_stats)
+        _, packet_loss = internet.result()
+        gateway_jitter, gateway_loss = gateway.result()
+
+    raw = {
+        "download": speed.download_mbps, "upload": speed.upload_mbps,
+        "latency": speed.latency_ms,
+        "jitter": speed.jitter_ms,   # scored jitter: same server as the throughput test
+        "packet_loss": packet_loss,
+    }
+    return {"speed": speed, "raw": raw,
+            "gateway_jitter_ms": gateway_jitter, "gateway_loss_pct": gateway_loss}
+
+
+def build_export(measured, ssid, bssid, profile):
+    """Everything export_to_server() sends, from collect_measurements()'s
+    result. Scores come from scoring.py (the server recomputes them anyway);
+    the absolute and device-relative scores are kept separate."""
+    raw = measured["raw"]
+    data = dict(raw)
+    data["score"] = scoring.compute_score(raw)
+    data["score_adjusted"] = scoring.compute_adjusted_score(raw, profile["wifi_standard"])
+    data["ssid"] = ssid
+    data["bssid"] = bssid
+    data["device_os"] = profile["os"]
+    data["device_wifi_standard"] = profile["wifi_standard"]
+    data.update({k: getattr(measured["speed"], k) for k in SPEED_META_FIELDS})
+    data.update({k: measured[k] for k in GATEWAY_FIELDS})
+    return data
+
+
 # UI / FORMATTIng
 def bar(score, width=30):
     """Generates a visual progress bar: [████░░░]"""
@@ -336,38 +382,26 @@ def run_once():
         location_name = input("Enter your current building/location: ").strip()
 
     # 2. Data Gathering
-    print("[1/2] Speed Test...")
-    speed = measure_speed()
-    if speed is None:
+    measured = collect_measurements()
+    if measured is None:
         print("\n[!] Couldn't reach a speed test server, so nothing was measured or uploaded.")
         print("    Check that you're connected to Wi-Fi, then try again.")
         return
-    download, upload, latency = speed.download_mbps, speed.upload_mbps, speed.latency_ms
-    jitter = speed.jitter_ms   # scored jitter: same server as the throughput test
-
-    print("[2/2] Packet Loss (and the Wi-Fi hop to your router)...")
-    # Both ping runs take ~20 s, so run them side by side.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        internet = pool.submit(measure_ping_stats)
-        gateway = pool.submit(measure_gateway_stats)
-        _, packet_loss = internet.result()
-        gateway_jitter, gateway_loss = gateway.result()
+    speed, raw_data = measured["speed"], measured["raw"]
+    download, upload, latency = raw_data["download"], raw_data["upload"], raw_data["latency"]
+    jitter, packet_loss = raw_data["jitter"], raw_data["packet_loss"]
+    gateway_jitter, gateway_loss = measured["gateway_jitter_ms"], measured["gateway_loss_pct"]
 
     # 3. Scoring Logic (shared with the server via scoring.py; a metric that
-    # couldn't be measured is left out and the remaining weights renormalised)
-    raw_data = {
-        "download": download, "upload": upload,
-        "latency": latency, "jitter": jitter, "packet_loss": packet_loss
-    }
-
-    sub_scores = scoring.sub_scores(raw_data)
-    total = scoring.weighted_total(sub_scores)
-    letter, label = grade(total)
-
+    # couldn't be measured is left out and the remaining weights renormalised).
     # Device Profiling - device-relative score, shown alongside (never
     # instead of) the absolute score so the leaderboard stays comparable.
     profile = device_profile.get_device_profile()
-    score_adjusted = scoring.compute_adjusted_score(raw_data, profile["wifi_standard"])
+    export_data = build_export(measured, ssid, bssid, profile)
+    sub_scores = scoring.sub_scores(raw_data)
+    total = export_data["score"]
+    score_adjusted = export_data["score_adjusted"]
+    letter, label = grade(total)
 
     # 4. Final Report Output
     SEP = "═" * 58
@@ -410,18 +444,6 @@ def run_once():
 
     if matched_building:
         # If found, use the matched_building (e.g., "the rec" -> "South Rec")
-        # export Step
-        export_data = raw_data.copy()
-        export_data["score"] = total
-        export_data["ssid"] = ssid
-        export_data["bssid"] = bssid
-        export_data["score_adjusted"] = score_adjusted
-        export_data["device_os"] = profile["os"]
-        export_data["device_wifi_standard"] = profile["wifi_standard"]
-        export_data.update({k: getattr(speed, k) for k in SPEED_META_FIELDS})
-        export_data["gateway_jitter_ms"] = gateway_jitter
-        export_data["gateway_loss_pct"] = gateway_loss
-
         # /log-wifi also records this run as this contributor's BSSID vote.
         export_to_server(export_data, matched_building)
     else:
