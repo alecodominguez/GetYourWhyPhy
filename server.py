@@ -1,4 +1,5 @@
 import hmac
+import json
 import os
 import subprocess
 from datetime import datetime, timezone
@@ -131,6 +132,24 @@ class WiFiLog(Base):
     # Every report is checked since Dec 2026, so new rows are always True;
     # NULL = recorded before the check existed (kept and shown as-is).
     campus_network = Column(Boolean, nullable=True)
+    # Speed test metadata (client version 3+, migration 5). NULL for older
+    # clients and Web Lite.
+    server_id = Column(Integer, nullable=True)           # speedtest.net server
+    server_sponsor = Column(String, nullable=True)
+    server_distance_km = Column(Float, nullable=True)
+    latency_loaded_ms = Column(Float, nullable=True)     # RTT during the download (not scored)
+    st_ping_ms = Column(Float, nullable=True)            # speedtest-cli's own latency figure
+    engine = Column(String, nullable=True)               # e.g. "speedtest-cli/2.1.3"
+    # How `latency` was measured: "st_http_half" (speedtest-cli, client <= 2),
+    # "tcp_connect_median" (speed_engine, client 3+), "browser_fetch_mean" (Web Lite).
+    latency_method = Column(String, nullable=True)
+    gateway_jitter_ms = Column(Float, nullable=True)     # wireless hop only (not scored)
+    gateway_loss_pct = Column(Float, nullable=True)
+    # Legacy-comparable scores (migration 6, scoring.compute_legacy_scores):
+    # equal to score / score_adjusted for older clients; for client v3 they use
+    # st_ping_ms as latency and leave jitter out. Derived, like score.
+    score_legacy = Column(Float, nullable=True)
+    score_adjusted_legacy = Column(Float, nullable=True)
     timestamp = Column(UTCDateTime, default=_utcnow)
 
     # Leaderboard + time-of-day queries filter/group by building, then time.
@@ -276,6 +295,16 @@ class WiFiData(BaseModel):
     source: Literal["native", "web_lite", "passive"] = "native"
     contributor_id: str | None = _contributor_field()
     client_version: int | None = None     # None = pre-Nov-2026 client (buggy jitter/loss parsing)
+    # Speed test metadata, client version 3+ (Dec 2026). All optional so older
+    # clients and Web Lite still validate. Only stored, never scored directly.
+    server_id: int | None = Field(default=None, ge=0)
+    server_sponsor: str | None = Field(default=None, max_length=200)
+    server_distance_km: float | None = Field(default=None, ge=0)
+    latency_loaded_ms: float | None = Field(default=None, gt=0, lt=MAX_PLAUSIBLE_LATENCY_MS)
+    st_ping_ms: float | None = Field(default=None, gt=0, lt=MAX_PLAUSIBLE_LATENCY_MS)
+    engine: str | None = Field(default=None, max_length=64)
+    gateway_jitter_ms: float | None = Field(default=None, ge=0)
+    gateway_loss_pct: float | None = Field(default=None, ge=0, le=100)
 
     @field_validator("latency")
     @classmethod
@@ -327,6 +356,16 @@ def assess_validity(data):
     return jitter_valid, packet_loss_valid
 
 
+def latency_method_for(data):
+    """How this report's latency was measured. Keep in step with
+    migrations.LATENCY_METHOD_BACKFILL, which labels rows stored before."""
+    if data.source == "web_lite":
+        return "browser_fetch_mean"
+    if (data.client_version or 0) >= 3:
+        return "tcp_connect_median"
+    return "st_http_half"
+
+
 def _touch_contributor(db, contributor_id):
     if not contributor_id:
         return
@@ -372,6 +411,10 @@ def log_wifi(data: WiFiData):
         "packet_loss": data.packet_loss if packet_loss_valid else None,
     }
 
+    latency_method = latency_method_for(data)
+    score_legacy, score_adjusted_legacy = scoring.compute_legacy_scores(
+        raw, latency_method, data.st_ping_ms, data.device_wifi_standard)
+
     db = SessionLocal()
     try:
         _touch_contributor(db, data.contributor_id)
@@ -386,6 +429,12 @@ def log_wifi(data: WiFiData):
             device_os=data.device_os, device_wifi_standard=data.device_wifi_standard,
             source=data.source, contributor_id=data.contributor_id,
             client_version=data.client_version, campus_network=True,
+            server_id=data.server_id, server_sponsor=data.server_sponsor,
+            server_distance_km=data.server_distance_km,
+            latency_loaded_ms=data.latency_loaded_ms, st_ping_ms=data.st_ping_ms,
+            engine=data.engine, latency_method=latency_method,
+            score_legacy=score_legacy, score_adjusted_legacy=score_adjusted_legacy,
+            gateway_jitter_ms=data.gateway_jitter_ms, gateway_loss_pct=data.gateway_loss_pct,
         ))
 
         # Automated Mapping: a human-initiated run that carries a BSSID is that
@@ -587,12 +636,22 @@ _WHO = "COALESCE(contributor_id, 'row:' || id)"
 # existed (campus_network IS NULL) are trusted and shown.
 _VISIBLE = "(campus_network IS NULL OR campus_network = 1)"
 
+# Which score the leaderboard and hourly view average. "legacy" (default)
+# keeps client-v3 rows comparable with older ones (see scoring.py); switch to
+# "current" once most reports come from v3 clients - /api/data-quality shows
+# the split by latency_method.
+LEADERBOARD_SCORE = os.environ.get("WHYPHY_LEADERBOARD_SCORE", "legacy").strip().lower()
+if LEADERBOARD_SCORE not in ("legacy", "current"):
+    raise RuntimeError("WHYPHY_LEADERBOARD_SCORE must be 'legacy' or 'current'")
+_SCORE, _SCORE_ADJ = (("score_legacy", "score_adjusted_legacy") if LEADERBOARD_SCORE == "legacy"
+                      else ("score", "score_adjusted"))
+
 LEADERBOARD_SQL = text(f"""
     WITH per_contributor AS (
         SELECT location, {_METHOD} AS method, {_WHO} AS who,
-               AVG(score) AS a, AVG(score_adjusted) AS a_adj, COUNT(*) AS n
+               AVG({_SCORE}) AS a, AVG({_SCORE_ADJ}) AS a_adj, COUNT(*) AS n
         FROM wifi_logs
-        WHERE score IS NOT NULL AND {_VISIBLE}
+        WHERE {_SCORE} IS NOT NULL AND {_VISIBLE}
         GROUP BY location, method, who
     )
     SELECT location, method,
@@ -607,9 +666,9 @@ HOURLY_SQL = text(f"""
     WITH per_contributor AS (
         SELECT location, {_METHOD} AS method,
                CAST(strftime('%H', timestamp, '{CAMPUS_UTC_OFFSET}') AS INTEGER) AS hour,
-               {_WHO} AS who, AVG(score) AS a, COUNT(*) AS n
+               {_WHO} AS who, AVG({_SCORE}) AS a, COUNT(*) AS n
         FROM wifi_logs
-        WHERE score IS NOT NULL AND location = :building AND {_VISIBLE}
+        WHERE {_SCORE} IS NOT NULL AND location = :building AND {_VISIBLE}
         GROUP BY location, method, hour, who
     )
     SELECT method, hour, ROUND(AVG(a), 1) AS avg_score,
@@ -636,6 +695,7 @@ def home(request: Request):
                 "lite_stats": [s for s in stats if s["method"] == "web_lite"],
                 "buildings": sorted(CAMPUS_BUILDINGS),
                 "building_aliases": aliases_by_building(),
+                "leaderboard_score": LEADERBOARD_SCORE,
             }
         )
     finally:
@@ -656,6 +716,49 @@ def hourly(building: str):
         return {"building": standard_name, "timezone": "America/Phoenix", "hours": rows}
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# Client configuration (Slice 7, Dec 2026)
+# ---------------------------------------------------------------------------
+# Desktop clients fetch this at startup so the speed test servers can be pinned
+# (and a newer client recommended) without a client release. It lives in a
+# small JSON file on the server, outside git, read on every request so an edit
+# takes effect immediately:
+#     {"preferred_server_ids": [12345, 67890], "min_client_version": 3}
+# A missing or invalid file serves the defaults (no pinning = auto-select).
+CLIENT_CONFIG_PATH = os.environ.get("WHYPHY_CLIENT_CONFIG",
+                                    os.path.join(data_path, "client_config.json"))
+DEFAULT_CLIENT_CONFIG = {"preferred_server_ids": [], "min_client_version": 3}
+
+
+def load_client_config(path=None):
+    path = path or CLIENT_CONFIG_PATH
+    config = dict(DEFAULT_CLIENT_CONFIG)
+    try:
+        with open(path) as f:
+            stored = json.load(f)
+    except FileNotFoundError:
+        return config
+    except (OSError, ValueError) as e:
+        print(f"[client-config] ignoring unreadable {path}: {e}")
+        return config
+    ids = stored.get("preferred_server_ids", []) if isinstance(stored, dict) else None
+    version = stored.get("min_client_version", config["min_client_version"]) \
+        if isinstance(stored, dict) else None
+    if not (isinstance(ids, list) and all(isinstance(i, int) and not isinstance(i, bool) and i > 0
+                                          for i in ids)):
+        print(f"[client-config] ignoring {path}: preferred_server_ids must be a list of positive integers")
+        return config
+    if not (isinstance(version, int) and not isinstance(version, bool) and version >= 0):
+        print(f"[client-config] ignoring {path}: min_client_version must be a non-negative integer")
+        return config
+    return {"preferred_server_ids": ids, "min_client_version": version}
+
+
+@app.get("/client-config")
+def client_config():
+    return load_client_config()
 
 
 @app.get("/api/campus-check")
@@ -681,7 +784,13 @@ def data_quality():
                    SUM(CASE WHEN campus_network = 0 THEN 1 ELSE 0 END) AS from_off_campus
             FROM wifi_logs GROUP BY source ORDER BY source
         """))
-        return {"by_source": [dict(r._mapping) for r in rows]}
+        by_method = db.execute(text("""
+            SELECT latency_method, COUNT(*) AS rows FROM wifi_logs
+            GROUP BY latency_method ORDER BY latency_method
+        """))
+        return {"by_source": [dict(r._mapping) for r in rows],
+                "by_latency_method": [dict(r._mapping) for r in by_method],
+                "leaderboard_score": LEADERBOARD_SCORE}
     finally:
         db.close()
 

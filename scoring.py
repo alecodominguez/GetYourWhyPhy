@@ -81,6 +81,40 @@ def compute_score(raw):
     return weighted_total(sub_scores(raw))
 
 
+# ---------------------------------------------------------------------------
+# Leaderboard continuity (Dec 2026, client version 3)
+# ---------------------------------------------------------------------------
+# v3 clients measure latency as the median TCP-connect RTT, which is lower than
+# the speedtest-cli figure every older row holds (~1.5-2x the real RTT), and
+# their jitter has a different definition too. Ranking v3 rows next to old
+# ones on `score` would lift a building just because its reports are newer.
+# So every row also gets a legacy-comparable score: for v3 rows it uses
+# speedtest-cli's own latency figure (st_ping_ms, which v3 still sends) and
+# leaves jitter out (v3 has no equivalent of the old ICMP standard deviation),
+# renormalising the other weights - the same way rows with invalid jitter are
+# already scored. Other rows' legacy score is just their score.
+LEGACY_INCOMPARABLE_METHODS = {"tcp_connect_median"}
+
+
+def legacy_comparable_raw(raw, latency_method, st_ping_ms):
+    """raw with v3's latency/jitter swapped for legacy-comparable values, or
+    None if a v3 row has no st_ping_ms to compare with."""
+    if latency_method not in LEGACY_INCOMPARABLE_METHODS:
+        return raw
+    if st_ping_ms is None:
+        return None
+    return {**raw, "latency": st_ping_ms, "jitter": None}
+
+
+def compute_legacy_scores(raw, latency_method, st_ping_ms, wifi_standard):
+    """(legacy score, legacy device-adjusted score); (None, None) when there's
+    nothing comparable. Kept as two values, like score / score_adjusted."""
+    legacy = legacy_comparable_raw(raw, latency_method, st_ping_ms)
+    if legacy is None:
+        return None, None
+    return compute_score(legacy), compute_adjusted_score(legacy, wifi_standard)
+
+
 def adjusted_download_score(download_mbps, wifi_standard, floor=0):
     """0-100 download sub-score relative to the device's Wi-Fi generation
     ceiling instead of the fixed 0-200 Mbps scale. None when the standard is

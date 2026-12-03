@@ -45,7 +45,7 @@ import WhyPhy
 import bssid_resolver
 import contributor
 import device_profile
-import scoring
+import net_helpers
 from locations import get_standard_name
 
 CHECK_INTERVAL = 30           # seconds between lightweight gateway pings
@@ -146,23 +146,8 @@ class LocalDropQueue:
 # Network measurement helpers
 # ---------------------------------------------------------------------------
 def _default_gateway():
-    system = platform.system()
-    try:
-        if system == "Windows":
-            out = subprocess.check_output("ipconfig", shell=True).decode(errors="ignore")
-            for line in out.splitlines():
-                if "Default Gateway" in line and ":" in line:
-                    val = line.split(":", 1)[1].strip()
-                    if val:
-                        return val
-        else:
-            out = subprocess.check_output("netstat -rn", shell=True).decode(errors="ignore")
-            for line in out.splitlines():
-                if line.startswith("default") or line.startswith("0.0.0.0"):
-                    return line.split()[1]
-    except Exception:
-        pass
-    return "8.8.8.8"  # stable public fallback if the gateway can't be determined
+    # Stable public fallback if the gateway can't be determined.
+    return net_helpers.default_gateway() or "8.8.8.8"
 
 
 def _ping_once(host):
@@ -187,24 +172,13 @@ def run_full_benchmark(building):
     votes, and the leaderboard averages per contributor first, so one monitor
     running every 30 minutes counts as one contributor, not ~48 reports a day.
     """
-    download, upload, latency = WhyPhy.measure_speed()
-    # speedtest-cli returns 1800000.0 ms when none of its latency probes got a
-    # reply (3 x 3600 s / 6). That's a failed test, not a reading - skip it
-    # rather than uploading it (the server would reject it anyway).
-    if latency is None or latency <= 0 or latency >= 10_000:
-        print(f"[monitor] Skipping benchmark: latency {latency} ms means the speed test failed.")
+    measured = WhyPhy.collect_measurements(progress=lambda msg: print(f"[monitor] {msg}"))
+    # None = no speed test server answered (speed_engine already retried).
+    if measured is None:
+        print("[monitor] Skipping benchmark: the speed test couldn't reach a server.")
         return
-    raw = {"download": download, "upload": upload, "latency": latency,
-           "jitter": WhyPhy.measure_jitter(), "packet_loss": WhyPhy.measure_packet_loss()}
-    profile = device_profile.get_device_profile()
-    payload = dict(raw)
-    payload["score"] = scoring.compute_score(raw)
-    payload["score_adjusted"] = scoring.compute_adjusted_score(raw, profile["wifi_standard"])
-    payload["device_os"] = profile["os"]
-    payload["device_wifi_standard"] = profile["wifi_standard"]
     ssid, _, bssid = WhyPhy.get_signal_info()
-    payload["ssid"] = ssid
-    payload["bssid"] = bssid
+    payload = WhyPhy.build_export(measured, ssid, bssid, device_profile.get_device_profile())
     WhyPhy.export_to_server(payload, building, source="passive")
 
 

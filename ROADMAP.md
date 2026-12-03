@@ -214,6 +214,82 @@ are written out in `deploy/README.md` for you to run.
 
 ---
 
+## 7. Speed measurement hardening (Dec 2026)
+
+**Why:** an audit of the speedtest-cli 2.1.3 integration found that its
+latency figure isn't a round-trip time (one new TCP+TLS connection per
+probe, three probes summed and divided by six: ~1.5-2x the real RTT on
+HTTPS, and 1,800,000 ms when every probe fails); that config/server errors
+were uncaught, so the double-clicked client crashed and its window closed;
+that the failure sentinel was only checked after download/upload had
+already run; that there were no retries or deadline; that the test server
+wasn't recorded; and that jitter/loss took two separate ping runs to 8.8.8.8.
+
+**Implemented (client version 3):**
+- `speed_engine.py` - wraps speedtest-cli: retries with backoff, a
+  per-attempt deadline plus a total time budget, a latency check *before*
+  throughput, median TCP-connect RTT as latency, jitter from the same
+  samples, latency under load, and test-server metadata. Returns a result
+  or `None`; never raises. If none of the 5 closest servers answers it tries
+  the next 5, up to 15, and dead pinned servers fall back to auto-selection:
+  since Dec 2026 some Ookla servers answer speedtest-cli's HTTP protocol with
+  HTTP 500 on every endpoint (seen on all 5 servers closest to a home
+  connection placed in Denver).
+- `WhyPhy.py` - uses it, never closes the window on failure, scores jitter
+  from the engine, and measures packet loss with one 20-ping run.
+  `collect_measurements()` / `build_export()` are shared with
+  `passive_monitor.py`, so scheduled runs measure exactly like manual ones.
+- `net_helpers.py` - default gateway + ping parsing; the client now also
+  sends jitter/loss to the gateway (the wireless hop alone, not scored).
+- `tests/` - offline pytest suite (`requirements-dev.txt`).
+
+**Implemented (server):**
+- Migration 5 - columns for the test server, engine, latency under load,
+  `st_ping_ms` and the gateway fields, plus `latency_method` on every row:
+  `st_http_half` (client <= 2), `tcp_connect_median` (client 3+) or
+  `browser_fetch_mean` (Web Lite). Old rows' latency values are untouched.
+- Migration 6 + `scoring.compute_legacy_scores()` - a legacy-comparable
+  score per row (v3: `st_ping_ms` as latency, jitter left out; everyone else:
+  their score). The leaderboard and hourly view average it while
+  `WHYPHY_LEADERBOARD_SCORE=legacy` (the default); `/api/data-quality`
+  shows the split by `latency_method` so you can tell when to switch to
+  `current`.
+- `GET /client-config` - preferred speed test server IDs and the minimum
+  client version, from `data/client_config.json` on the server. Clients
+  fetch it at startup (3 s timeout) and fall back to auto-selection.
+- `migrations.upgrade(dry_run=True)` now applies all pending migrations in
+  one rolled-back transaction, so a dry run works when one migration depends
+  on another.
+
+**Still needed:** fill in `data/client_config.json` with server IDs from
+`speedtest-cli --secure --list` run on campus, rebuild both desktop
+downloads (client version 3), and switch the leaderboard to `current` once
+most reports are v3.
+
+**Risk:** speedtest-cli has been unmaintained since 2021 and Ookla is moving
+servers to a setup it can't use. If the servers near campus move too, the
+desktop app stops measuring - which makes the librespeed-cli engine below the
+real fix, not just an option.
+
+**Later (not started):**
+- **Engine abstraction** - an `engines/` package with one interface that
+  returns the same result plus an `engine` tag, so the pipeline doesn't care
+  which engine ran.
+- **Evaluate librespeed-cli as a second engine** - Go, LGPL-3.0, shipped as
+  an unmodified per-OS binary called via subprocess with `--json`, pointed
+  at a self-hosted LibreSpeed backend (on campus ideally, or the whyphy.app
+  VPS) via `--local-json`. Check VPS bandwidth caps and NIC speed first, and
+  run both engines side by side for 1-2 weeks to measure the offset before
+  switching.
+- **Web Lite on the same LibreSpeed backend**, so native and Web Lite
+  measure the same path.
+- **Not doing:** forking speedtest-cli or rewriting its transfers in
+  asyncio/aiohttp (Python per-chunk reads are the ceiling, and it would
+  mean maintaining code against undocumented Ookla endpoints); bundling
+  Ookla's official CLI (its EULA forbids redistribution).
+
+---
+
 - **`covers_building`** - `GET /covers-building/{building}` (reverse BSSID
   lookup) and `POST /admin/seed-bssid` (token-gated bootstrap for buildings
   with no organic votes yet) in `server.py`.

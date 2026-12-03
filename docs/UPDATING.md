@@ -43,32 +43,70 @@ ssh aleco@whyphy.app
 cd /opt/GetYourWhyPhy
 sudo -u whyphy git pull origin main
 sudo -u whyphy .venv/bin/pip install -r requirements.txt
-# apply any pending DB schema changes here (see below)
-sudo systemctl restart whyphy
+sudo systemctl restart whyphy              # applies any pending migrations (see below)
 sudo systemctl status whyphy
 curl -s https://whyphy.app | head -c 200
 ```
 
 ## Database schema changes
 `git pull` never touches the database, and `Base.metadata.create_all()` only
-creates missing *tables*, not missing *columns*. Any change that adds a
-column needs a manual `ALTER TABLE` before the restart.
+creates missing *tables*, not missing *columns*. Column changes and data
+backfills are numbered migrations in `migrations.py`, and **the server
+applies any pending ones when it starts** - so the restart at the end of a
+deploy migrates the live database. Before each migration it writes a backup
+next to the database (`campus_wifi.db.pre-v<N>-<time>.bak`). Every migration
+is idempotent, and each one is a single transaction: if it fails, the
+database is left as it was and the service fails to start (the deploy goes
+red and shows the log).
+
+**Before merging a schema change, dry-run it against a copy of the live
+database** on your Mac (never the live file):
+```bash
+scp aleco@whyphy.app:/opt/GetYourWhyPhy/data/campus_wifi.db /tmp/live-copy.db
+python migrations.py /tmp/live-copy.db --dry-run    # reports, changes nothing
+```
 
 The database file is owned by the `whyphy` user, so **run anything that
 writes to it as `whyphy`** (`sudo -u whyphy ...`). Running it as `aleco`
 fails with `attempt to write a readonly database`.
 
+To undo a migration, stop the service, copy the `.pre-v<N>-...bak` file back
+over `campus_wifi.db` as `whyphy`, deploy the previous code, and start it.
+
+### Dec 2026: migrations 5 and 6 (speed engine, client version 3)
+- **5** adds the speed test metadata columns and labels every existing row's
+  `latency_method` (`st_http_half`, or `browser_fetch_mean` for Web Lite).
+  No latency values change.
+- **6** adds `score_legacy` / `score_adjusted_legacy`. Existing rows copy their
+  current score, so the leaderboard doesn't move on deploy.
+- After the deploy, check: `curl -s https://whyphy.app/api/data-quality`
+  should list `by_latency_method` and `"leaderboard_score": "legacy"`.
+
+## Server settings (environment variables)
+Set them in a systemd drop-in, not in the committed `deploy/whyphy.service`:
 ```bash
-sudo -u whyphy python3 -c "
-import sqlite3
-conn = sqlite3.connect('/opt/GetYourWhyPhy/data/campus_wifi.db')
-conn.execute(\"ALTER TABLE wifi_logs ADD COLUMN source VARCHAR DEFAULT 'native'\")
-conn.commit()
-print('done')
-"
+sudo systemctl edit whyphy        # add lines under [Service], e.g.
+#   Environment=WHYPHY_LEADERBOARD_SCORE=current
+sudo systemctl restart whyphy
 ```
-- `done` means it applied.
-- `duplicate column name: source` means it was already applied (not a problem).
+- `WHYPHY_LEADERBOARD_SCORE` - `legacy` (default) ranks every report on its
+  legacy-comparable score so client-v3 reports don't outrank older ones just
+  for measuring latency correctly. Switch to `current` once most reports are
+  `tcp_connect_median` in `/api/data-quality`. Switching changes no data.
+- `WHYPHY_CLIENT_CONFIG` - path of the file served at `/client-config`
+  (default `data/client_config.json`).
+
+## Pinning speed test servers (`/client-config`)
+1. From campus Wi-Fi, list nearby servers: `speedtest-cli --secure --list | head -20`.
+2. Write the chosen IDs (closest first) on the VPS, as `whyphy`:
+   ```bash
+   sudo -u whyphy tee /opt/GetYourWhyPhy/data/client_config.json <<'JSON'
+   {"preferred_server_ids": [12345, 67890], "min_client_version": 3}
+   JSON
+   curl -s https://whyphy.app/client-config     # takes effect immediately, no restart
+   ```
+   Clients that started before the change pick it up on their next run.
+   Invalid JSON is ignored (logged) and the defaults are served: no pinning.
 
 Check the current columns (read-only, fine as `aleco`):
 
