@@ -37,8 +37,8 @@ A run takes about a minute: a speed test, then two 20-ping runs side by side. If
 | Metric | How it's measured (client version 3, Dec 2026) | Scored? |
 |---|---|---|
 | Download / Upload | speedtest.net throughput test via `speedtest-cli`, through `speed_engine.py` | Yes (35% / 20%) |
-| Latency | Median of 10 TCP-connect round-trip times to the same speed test server (no TLS, no HTTP), so it's the real round trip | Yes (30%) |
-| Jitter | Mean absolute difference between consecutive round-trip times from those same 10 samples | Yes (10%) |
+| Latency | Median of 20 TCP-connect round-trip times to the same speed test server (no TLS, no HTTP), so it's the real round trip | Yes (30%) |
+| Jitter | Mean absolute difference between consecutive round-trip times from those same 20 samples | Yes (10%) |
 | Packet loss | One run of 20 pings to 8.8.8.8 | Yes (5%) |
 | Latency under load | Median round-trip time sampled *while* the download runs (bufferbloat) | No |
 | Wi-Fi hop | Jitter and loss of 20 pings to your default gateway: just the wireless link, the PHY layer, with nothing from the wider internet mixed in. Blank if the gateway ignores pings | No |

@@ -308,3 +308,10 @@ def test_dead_pinned_servers_fall_back_to_auto_select(fake_speedtest, sleeps):
     assert script.get_servers_calls == [[1000, 1001], None]
     # The fallback probe starts from a fresh list (speedtest-cli never clears st.closest).
     assert script.probed_batches == [["1000", "1001"], ["1000", "1001"]]
+
+
+def test_idle_latency_uses_20_samples(tcp_server, monkeypatch):
+    # With 10, one 100 ms spike moved the scored jitter by ~20 ms between runs.
+    monkeypatch.setattr(speed_engine, "IDLE_GAP_S", 0.001)
+    family, sockaddr = speed_engine._resolve("127.0.0.1", tcp_server)
+    assert len(speed_engine._idle_samples(family, sockaddr)) == 20

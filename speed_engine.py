@@ -63,7 +63,7 @@ MAX_SERVER_BATCHES = 3         # so at most the 15 closest servers are tried
 DEFAULT_DEADLINE_S = 90        # hard cap on one attempt (config + select + DL + UL)
 TOTAL_BUDGET_S = 180           # hard cap on all attempts plus backoff
 MIN_ATTEMPT_S = 20             # don't start an attempt with less time than this left
-IDLE_RTT_SAMPLES = 10
+IDLE_RTT_SAMPLES = 20         # one spike counts twice in the jitter; 10 samples was too noisy
 IDLE_GAP_S = 0.1               # pause between idle RTT probes
 
 _now = time.monotonic          # indirection so tests can drive a fake clock
