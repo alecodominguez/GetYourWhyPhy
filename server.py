@@ -619,9 +619,10 @@ async def speedtest_upload(request: Request):
 # Aggregation queries
 #
 # 1. Native and Web Lite measure different paths (nearest speedtest.net
-#    server vs. HTTPS round trips to whyphy.app), so they are never averaged
-#    together: we group by measurement METHOD as well as building. Passive
-#    monitor runs use the native pipeline, so they share its method.
+#    server vs. HTTPS round trips to whyphy.app), so the SQL groups by
+#    measurement METHOD as well as building, and merge_methods() then blends
+#    the two into one ranking with Web Lite down-weighted (METHOD_WEIGHTS).
+#    Passive monitor runs use the native pipeline, so they share its method.
 # 2. Two-step (nested) aggregation: average per contributor first, then
 #    across contributors, so one passive monitor (~48 runs/day) or one
 #    enthusiastic tester counts once. In relational algebra:
@@ -656,7 +657,8 @@ LEADERBOARD_SQL = text(f"""
     )
     SELECT location, method,
            AVG(a) AS avg_score, AVG(a_adj) AS avg_score_adjusted,
-           SUM(n) AS test_count, COUNT(*) AS contributor_count
+           SUM(n) AS test_count, COUNT(*) AS contributor_count,
+           COUNT(a_adj) AS adjusted_contributor_count
     FROM per_contributor
     GROUP BY location, method
     ORDER BY method, avg_score DESC
@@ -679,6 +681,76 @@ HOURLY_SQL = text(f"""
 """)
 
 
+# How much one contributor's average counts in the merged building score, by
+# method. Web Lite counts half (Dec 2026): it measures a different path, and on
+# the 20 buildings that had both it averaged ~3 points below native, close
+# enough not to need a shift, but it spread buildings only about half as much
+# (SD 5.7 vs 10.7) and nearly every Lite building had a single contributor.
+# Raise web_lite toward 1 once Lite measures the same path as the desktop
+# client (shared LibreSpeed backend, ROADMAP section 7). Methods not listed
+# here (e.g. probes) are never merged into the crowdsourced ranking.
+METHOD_WEIGHTS = {"native": 1.0, "web_lite": 0.5}
+
+
+def _weighted(parts, value_key, count_key):
+    """Weighted mean of per-method averages, each standing for count_key
+    contributors' own averages, so the result is a weighted mean over
+    contributors. None when no part has a value."""
+    num = den = 0.0
+    for p in parts:
+        if p[value_key] is None or not p[count_key]:
+            continue
+        w = METHOD_WEIGHTS[p["method"]] * p[count_key]
+        num += w * p[value_key]
+        den += w
+    return num / den if den else None
+
+
+# Low-data buildings rank lower (Dec 2026). A building is RANKED by its
+# average pulled toward the campus average, as if it had PRIOR_CONTRIBUTORS
+# extra contributors scoring exactly that average:
+#     rank_score = (w * score + k * campus_avg) / (w + k)
+# where w is its weighted contributor count (METHOD_WEIGHTS) and k is
+# PRIOR_CONTRIBUTORS. One desktop contributor keeps 1/3 of the gap to the
+# campus average, one Web Lite contributor 1/5, twenty-one contributors ~91%.
+# The page still SHOWS the measured average; rank_score only orders the list,
+# and buildings with w < k are flagged as having limited data.
+PRIOR_CONTRIBUTORS = 2.0
+
+
+def merge_methods(stats):
+    """One leaderboard entry per building from LEADERBOARD_SQL's per-method
+    rows, ordered by the confidence-adjusted rank_score (see above). Each
+    entry keeps its per-method rows under "methods" for the breakdown.
+    Absolute and device-adjusted scores are merged separately and never into
+    each other."""
+    by_building = {}
+    for s in stats:
+        if s["method"] in METHOD_WEIGHTS:
+            by_building.setdefault(s["location"], []).append(s)
+    merged = []
+    for location, parts in by_building.items():
+        parts.sort(key=lambda p: list(METHOD_WEIGHTS).index(p["method"]))
+        merged.append({
+            "location": location,
+            "score": _weighted(parts, "avg_score", "contributor_count"),
+            "score_adjusted": _weighted(parts, "avg_score_adjusted", "adjusted_contributor_count"),
+            "weight": sum(METHOD_WEIGHTS[p["method"]] * p["contributor_count"] for p in parts),
+            "test_count": sum(p["test_count"] for p in parts),
+            "contributor_count": sum(p["contributor_count"] for p in parts),
+            "methods": parts,
+        })
+    total_weight = sum(m["weight"] for m in merged)
+    # The contributor-weighted campus average (same weights as the buildings).
+    campus_avg = sum(m["weight"] * m["score"] for m in merged) / total_weight if total_weight else 0.0
+    k = PRIOR_CONTRIBUTORS
+    for m in merged:
+        m["rank_score"] = (m["weight"] * m["score"] + k * campus_avg) / (m["weight"] + k)
+        m["limited_data"] = m["weight"] < k
+    merged.sort(key=lambda m: (-m["rank_score"], m["location"]))
+    return merged
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     db = SessionLocal()
@@ -691,8 +763,9 @@ def home(request: Request):
             name="index.html",
             context={
                 "logs": logs,
-                "native_stats": [s for s in stats if s["method"] == "native"],
-                "lite_stats": [s for s in stats if s["method"] == "web_lite"],
+                "ranking": merge_methods(stats),
+                "method_weights": METHOD_WEIGHTS,
+                "prior_contributors": PRIOR_CONTRIBUTORS,
                 "buildings": sorted(CAMPUS_BUILDINGS),
                 "building_aliases": aliases_by_building(),
                 "leaderboard_score": LEADERBOARD_SCORE,
