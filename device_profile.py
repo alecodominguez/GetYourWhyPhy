@@ -33,9 +33,9 @@ import psutil
 from scoring import WIFI_STANDARD_CEILINGS, adjusted_download_score  # noqa: E402,F401
 
 
-def _run(cmd):
+def _run(cmd, timeout=5):
     try:
-        return subprocess.check_output(cmd, shell=True, timeout=5).decode(errors="ignore")
+        return subprocess.check_output(cmd, shell=True, timeout=timeout).decode(errors="ignore")
     except Exception:
         return ""
 
@@ -60,10 +60,17 @@ def get_wifi_standard():
                     return "802.11n"
 
         elif system == "Darwin":
-            out = _run("/usr/sbin/system_profiler SPAirPortDataType")
-            m = re.search(r"PHY Mode:\s*(.+)", out)
+            # system_profiler takes ~2-6 s (it scans nearby networks), so the
+            # default 5 s timeout used to make this silently return "unknown".
+            out = _run("/usr/sbin/system_profiler SPAirPortDataType", timeout=15)
+            # Prefer the adapter's capability ("Supported PHY Modes:
+            # 802.11 a/b/g/n/ac/ax"); fall back to the current link's mode.
+            m = (re.search(r"Supported PHY Modes:\s*(.+)", out)
+                 or re.search(r"PHY Mode:\s*(.+)", out))
             if m:
                 token = m.group(1).strip().lower()
+                if "be" in token:
+                    return "802.11be"
                 if "ax" in token:
                     return "802.11ax"
                 if "ac" in token:
