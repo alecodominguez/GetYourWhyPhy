@@ -131,6 +131,19 @@ class WiFiLog(Base):
     # Every report is checked since Dec 2026, so new rows are always True;
     # NULL = recorded before the check existed (kept and shown as-is).
     campus_network = Column(Boolean, nullable=True)
+    # Speed test metadata (client version 3+, migration 5). NULL for older
+    # clients and Web Lite.
+    server_id = Column(Integer, nullable=True)           # speedtest.net server
+    server_sponsor = Column(String, nullable=True)
+    server_distance_km = Column(Float, nullable=True)
+    latency_loaded_ms = Column(Float, nullable=True)     # RTT during the download (not scored)
+    st_ping_ms = Column(Float, nullable=True)            # speedtest-cli's own latency figure
+    engine = Column(String, nullable=True)               # e.g. "speedtest-cli/2.1.3"
+    # How `latency` was measured: "st_http_half" (speedtest-cli, client <= 2),
+    # "tcp_connect_median" (speed_engine, client 3+), "browser_fetch_mean" (Web Lite).
+    latency_method = Column(String, nullable=True)
+    gateway_jitter_ms = Column(Float, nullable=True)     # wireless hop only (not scored)
+    gateway_loss_pct = Column(Float, nullable=True)
     timestamp = Column(UTCDateTime, default=_utcnow)
 
     # Leaderboard + time-of-day queries filter/group by building, then time.
@@ -276,6 +289,16 @@ class WiFiData(BaseModel):
     source: Literal["native", "web_lite", "passive"] = "native"
     contributor_id: str | None = _contributor_field()
     client_version: int | None = None     # None = pre-Nov-2026 client (buggy jitter/loss parsing)
+    # Speed test metadata, client version 3+ (Dec 2026). All optional so older
+    # clients and Web Lite still validate. Only stored, never scored directly.
+    server_id: int | None = Field(default=None, ge=0)
+    server_sponsor: str | None = Field(default=None, max_length=200)
+    server_distance_km: float | None = Field(default=None, ge=0)
+    latency_loaded_ms: float | None = Field(default=None, gt=0, lt=MAX_PLAUSIBLE_LATENCY_MS)
+    st_ping_ms: float | None = Field(default=None, gt=0, lt=MAX_PLAUSIBLE_LATENCY_MS)
+    engine: str | None = Field(default=None, max_length=64)
+    gateway_jitter_ms: float | None = Field(default=None, ge=0)
+    gateway_loss_pct: float | None = Field(default=None, ge=0, le=100)
 
     @field_validator("latency")
     @classmethod
@@ -325,6 +348,16 @@ def assess_validity(data):
     packet_loss_valid = data.packet_loss is not None and not (
         legacy_native and data.packet_loss == 20.0 and (data.device_os or "") != "Windows")
     return jitter_valid, packet_loss_valid
+
+
+def latency_method_for(data):
+    """How this report's latency was measured. Keep in step with
+    migrations.LATENCY_METHOD_BACKFILL, which labels rows stored before."""
+    if data.source == "web_lite":
+        return "browser_fetch_mean"
+    if (data.client_version or 0) >= 3:
+        return "tcp_connect_median"
+    return "st_http_half"
 
 
 def _touch_contributor(db, contributor_id):
@@ -386,6 +419,11 @@ def log_wifi(data: WiFiData):
             device_os=data.device_os, device_wifi_standard=data.device_wifi_standard,
             source=data.source, contributor_id=data.contributor_id,
             client_version=data.client_version, campus_network=True,
+            server_id=data.server_id, server_sponsor=data.server_sponsor,
+            server_distance_km=data.server_distance_km,
+            latency_loaded_ms=data.latency_loaded_ms, st_ping_ms=data.st_ping_ms,
+            engine=data.engine, latency_method=latency_method_for(data),
+            gateway_jitter_ms=data.gateway_jitter_ms, gateway_loss_pct=data.gateway_loss_pct,
         ))
 
         # Automated Mapping: a human-initiated run that carries a BSSID is that

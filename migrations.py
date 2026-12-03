@@ -217,6 +217,46 @@ def _migration_3_campus_network(conn, db_path, log):
     return {"existing_rows_marked_pre_check": existing}
 
 
+# Speed test metadata sent by client version 3 (Dec 2026). All nullable:
+# older clients and Web Lite don't send them.
+SPEED_META_COLUMNS = [
+    ("server_id", "INTEGER"),
+    ("server_sponsor", "VARCHAR"),
+    ("server_distance_km", "FLOAT"),
+    ("latency_loaded_ms", "FLOAT"),
+    ("st_ping_ms", "FLOAT"),
+    ("engine", "VARCHAR"),
+    ("latency_method", "VARCHAR"),
+    ("gateway_jitter_ms", "FLOAT"),
+    ("gateway_loss_pct", "FLOAT"),
+]
+
+# How each row's `latency` was measured. Must match latency_method_for() in
+# server.py, which labels new rows.
+LATENCY_METHOD_BACKFILL = """
+    UPDATE wifi_logs SET latency_method = CASE
+        WHEN source = 'web_lite' THEN 'browser_fetch_mean'
+        WHEN client_version >= 3 THEN 'tcp_connect_median'
+        ELSE 'st_http_half'
+    END
+    WHERE latency_method IS NULL
+"""
+
+
+def _migration_5_speed_metadata(conn, db_path, log):
+    """Dec 2026: store which speed test server and engine produced each report,
+    and how its latency was measured. Existing rows only get latency_method
+    filled in; their latency values are never changed."""
+    if "wifi_logs" not in _tables(conn):
+        return {}
+    for column, decl in SPEED_META_COLUMNS:
+        _add_column(conn, "wifi_logs", column, decl, log)
+    labelled = conn.execute(LATENCY_METHOD_BACKFILL).rowcount
+    counts = dict(conn.execute(
+        "SELECT latency_method, COUNT(*) FROM wifi_logs GROUP BY latency_method").fetchall())
+    return {"rows_labelled": labelled, "latency_method_counts": counts}
+
+
 MIGRATIONS = [
     (1, "Nov 2026 data quality: contributors, bssid_votes, validity flags, score recompute",
      _migration_1_data_quality),
@@ -226,6 +266,8 @@ MIGRATIONS = [
      _migration_3_campus_network),
     (4, "Dec 2026 building renames: PSU -> Global Center",
      _migration_4_building_renames),
+    (5, "Dec 2026 speed test metadata + latency_method (client version 3)",
+     _migration_5_speed_metadata),
 ]
 
 
