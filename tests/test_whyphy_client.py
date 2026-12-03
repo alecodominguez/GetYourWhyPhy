@@ -29,6 +29,7 @@ def client(monkeypatch):
         return state["answers"].pop(0)
 
     monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr(WhyPhy, "fetch_client_config", lambda: None)
     monkeypatch.setattr(WhyPhy, "get_signal_info", lambda: ("UAWiFi", "80%", "aa:bb:cc:dd:ee:ff"))
     monkeypatch.setattr(WhyPhy.bssid_resolver, "resolve_building", lambda bssid: None)
     monkeypatch.setattr(WhyPhy, "measure_ping_stats", lambda *a, **k: (3.0, 0.5))
@@ -45,7 +46,7 @@ def enter_prompt_reached(state):
 
 
 def test_success_exports_engine_latency_and_metadata(client, monkeypatch, capsys):
-    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: make_result())
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda **k: make_result())
     WhyPhy.main()
     (data, building), = client["exports"]
     assert building == "Main Library"
@@ -62,7 +63,7 @@ def test_success_exports_engine_latency_and_metadata(client, monkeypatch, capsys
 
 
 def test_no_server_prints_message_skips_upload_and_waits(client, monkeypatch, capsys):
-    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: None)
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda **k: None)
     WhyPhy.main()
     assert client["exports"] == []
     assert "Couldn't reach a speed test server" in capsys.readouterr().out
@@ -70,7 +71,7 @@ def test_no_server_prints_message_skips_upload_and_waits(client, monkeypatch, ca
 
 
 def test_unexpected_error_keeps_window_open(client, monkeypatch, capsys):
-    def boom():
+    def boom(**k):
         raise RuntimeError("wifi went away")
     monkeypatch.setattr(WhyPhy, "measure_speed", boom)
     WhyPhy.main()
@@ -85,7 +86,7 @@ def test_closed_stdin_does_not_raise(client, monkeypatch):
     # A PyInstaller smoke test with stdin closed (./dist/WhyPhy < /dev/null)
     # hits EOF at the building prompt and again at the Enter prompt.
     client["answers"] = []
-    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: make_result())
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda **k: make_result())
     WhyPhy.main()                                       # must not raise
     assert client["exports"] == []
 
@@ -129,3 +130,46 @@ def test_ping_stats_uses_engine_jitter_definition(monkeypatch):
                         lambda host, count=20: ([10, 12, 11, 30, 11], 0.0))
     assert WhyPhy.measure_ping_stats() == (10.25, 0.0)
     assert WhyPhy.measure_jitter() == 10.25 and WhyPhy.measure_packet_loss() == 0.0
+
+
+# --- /client-config (Slice 7) ------------------------------------------------
+def test_pinned_ids_from_config_reach_the_engine(client, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(WhyPhy, "fetch_client_config",
+                        lambda: {"preferred_server_ids": [111, 222], "min_client_version": 3})
+    def fake_run(preferred_ids=None, **k):
+        seen["ids"] = preferred_ids
+        return make_result()
+    monkeypatch.setattr(WhyPhy.speed_engine, "run_speedtest", fake_run)
+    WhyPhy.main()
+    assert seen["ids"] == [111, 222]
+    assert len(client["exports"]) == 1
+
+
+def test_config_unreachable_falls_back_to_engine_default(client, monkeypatch):
+    seen = {}
+    def fake_run(preferred_ids=None, **k):
+        seen["ids"] = preferred_ids
+        return make_result()
+    monkeypatch.setattr(WhyPhy.speed_engine, "run_speedtest", fake_run)
+    WhyPhy.main()                                   # fixture: fetch_client_config -> None
+    assert seen["ids"] is None                      # engine uses PREFERRED_SERVER_IDS
+
+
+def test_fetch_client_config_times_out_quietly(monkeypatch):
+    calls = {}
+    def slow_get(url, timeout):
+        calls["url"], calls["timeout"] = url, timeout
+        raise WhyPhy.requests.exceptions.Timeout()
+    monkeypatch.setattr(WhyPhy.requests, "get", slow_get)
+    assert WhyPhy.fetch_client_config() is None
+    assert calls == {"url": "https://whyphy.app/client-config", "timeout": 3}
+
+
+def test_newer_client_notice_and_bad_ids():
+    logs = []
+    assert WhyPhy.preferred_server_ids({"preferred_server_ids": [], "min_client_version": 99},
+                                       log=logs.append) == []
+    assert "newer WhyPhy" in logs[0]
+    assert WhyPhy.preferred_server_ids({"preferred_server_ids": "1234"}, log=logs.append) is None
+    assert WhyPhy.preferred_server_ids(None) is None

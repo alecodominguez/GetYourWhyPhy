@@ -20,6 +20,10 @@ CHANGELOG (Dec 2026, client version 3 - speed engine):
     st_ping_ms so the server can keep older rows comparable.
   - Also sent: the test server (id, sponsor, distance), latency under load,
     bytes moved, the number of attempts and the engine name.
+  - At startup the client asks whyphy.app/client-config (3 s timeout) which
+    speed test servers to prefer, so every building is tested against the
+    same servers; if that fails it falls back to auto-selection. It also says
+    when a newer WhyPhy should be downloaded.
   - A failed speed test or any unexpected error prints a message and the
     window stays open until Enter (it used to crash and close).
   - Jitter: the SCORED jitter now comes from speed_engine - the mean absolute
@@ -103,6 +107,9 @@ from scoring import WEIGHTS, THRESHOLDS, clamp, score_metric  # noqa: E402  (re-
 # latency is the median TCP-connect RTT, plus test-server metadata (Dec 2026).
 CLIENT_VERSION = 3
 
+SERVER_BASE = "https://whyphy.app"
+CLIENT_CONFIG_TIMEOUT_S = 3
+
 # Fields from speed_engine.SpeedResult that are uploaded alongside the metrics.
 SPEED_META_FIELDS = ("server_id", "server_sponsor", "server_distance_km",
                      "latency_loaded_ms", "st_ping_ms", "engine",
@@ -112,11 +119,39 @@ GATEWAY_FIELDS = ("gateway_jitter_ms", "gateway_loss_pct")
 
 
 # NETWORK MEASUREMENT FUNCTIONS
-def measure_speed():
+def fetch_client_config():
+    """The server's client config, or None if it can't be fetched in time.
+    Never raises: a missing config just means auto-selecting servers."""
+    try:
+        resp = requests.get(f"{SERVER_BASE}/client-config", timeout=CLIENT_CONFIG_TIMEOUT_S)
+        resp.raise_for_status()
+        config = resp.json()
+    except (requests.exceptions.RequestException, ValueError):
+        return None
+    return config if isinstance(config, dict) else None
+
+
+def preferred_server_ids(config, log=print):
+    """Pinned speed test server IDs from the config; None = use
+    speed_engine.PREFERRED_SERVER_IDS (empty = auto-select). Also tells the
+    user when the server asks for a newer client."""
+    if not config:
+        return None
+    min_version = config.get("min_client_version")
+    if isinstance(min_version, int) and CLIENT_VERSION < min_version:
+        log(f"[i] A newer WhyPhy is available (you have version {CLIENT_VERSION}). "
+            f"Download it from {SERVER_BASE} for the most accurate results.")
+    ids = config.get("preferred_server_ids")
+    if isinstance(ids, list) and all(isinstance(i, int) for i in ids):
+        return ids
+    return None
+
+
+def measure_speed(preferred_ids=None):
     """Runs the speed test through speed_engine (retries, deadline, server
     metadata). Returns a speed_engine.SpeedResult, or None if no speed test
     server could be reached. Never raises."""
-    return speed_engine.run_speedtest()
+    return speed_engine.run_speedtest(preferred_ids=preferred_ids)
 
 
 def measure_ping_stats(host="8.8.8.8", count=20):
@@ -239,8 +274,9 @@ def collect_measurements(progress=print):
     "speed" (speed_engine.SpeedResult), "raw" (the five scored metrics) and
     the unscored gateway fields - or None if no speed test server answered,
     in which case nothing should be scored or uploaded."""
+    ids = preferred_server_ids(fetch_client_config(), log=progress)
     progress("[1/2] Speed Test...")
-    speed = measure_speed()
+    speed = measure_speed(preferred_ids=ids)
     if speed is None:
         return None
 
@@ -304,7 +340,7 @@ def export_to_server(data, location_name, source="native"):
     (once per contributor per BSSID), so there is no separate /vote-bssid call
     any more. Sending both used to count every run as two confirmations.
     """
-    URL = "https://whyphy.app/log-wifi"
+    URL = f"{SERVER_BASE}/log-wifi"
     payload = {
         "location": location_name,
         "download": data["download"],

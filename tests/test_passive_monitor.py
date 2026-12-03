@@ -10,6 +10,7 @@ from tests.test_whyphy_client import make_result
 @pytest.fixture
 def fakes(monkeypatch):
     sent = []
+    monkeypatch.setattr(WhyPhy, "fetch_client_config", lambda: None)
     monkeypatch.setattr(WhyPhy, "measure_ping_stats", lambda *a, **k: (3.0, 0.5))
     monkeypatch.setattr(WhyPhy, "measure_gateway_stats", lambda *a, **k: (None, None))
     monkeypatch.setattr(WhyPhy, "get_signal_info", lambda: ("UAWiFi", "80%", "aa:bb:cc:dd:ee:ff"))
@@ -21,13 +22,13 @@ def fakes(monkeypatch):
 
 
 def test_skips_cleanly_when_no_server(fakes, monkeypatch):
-    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: None)
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda **k: None)
     passive_monitor.run_full_benchmark("Main Library")
     assert fakes == []
 
 
 def test_uploads_same_payload_as_client_with_passive_source(fakes, monkeypatch):
-    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: make_result())
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda **k: make_result())
     passive_monitor.run_full_benchmark("Main Library")
     (data, building, source), = fakes
     assert (building, source) == ("Main Library", "passive")
@@ -41,7 +42,7 @@ def test_uploads_same_payload_as_client_with_passive_source(fakes, monkeypatch):
 
 
 def test_client_and_monitor_scores_match(fakes, monkeypatch):
-    monkeypatch.setattr(WhyPhy, "measure_speed", lambda: make_result())
+    monkeypatch.setattr(WhyPhy, "measure_speed", lambda **k: make_result())
     passive_monitor.run_full_benchmark("Main Library")
     data = fakes[0][0]
     assert data["score"] == WhyPhy.scoring.compute_score(

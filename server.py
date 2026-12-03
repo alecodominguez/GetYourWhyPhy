@@ -1,4 +1,5 @@
 import hmac
+import json
 import os
 import subprocess
 from datetime import datetime, timezone
@@ -715,6 +716,49 @@ def hourly(building: str):
         return {"building": standard_name, "timezone": "America/Phoenix", "hours": rows}
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# Client configuration (Slice 7, Dec 2026)
+# ---------------------------------------------------------------------------
+# Desktop clients fetch this at startup so the speed test servers can be pinned
+# (and a newer client recommended) without a client release. It lives in a
+# small JSON file on the server, outside git, read on every request so an edit
+# takes effect immediately:
+#     {"preferred_server_ids": [12345, 67890], "min_client_version": 3}
+# A missing or invalid file serves the defaults (no pinning = auto-select).
+CLIENT_CONFIG_PATH = os.environ.get("WHYPHY_CLIENT_CONFIG",
+                                    os.path.join(data_path, "client_config.json"))
+DEFAULT_CLIENT_CONFIG = {"preferred_server_ids": [], "min_client_version": 3}
+
+
+def load_client_config(path=None):
+    path = path or CLIENT_CONFIG_PATH
+    config = dict(DEFAULT_CLIENT_CONFIG)
+    try:
+        with open(path) as f:
+            stored = json.load(f)
+    except FileNotFoundError:
+        return config
+    except (OSError, ValueError) as e:
+        print(f"[client-config] ignoring unreadable {path}: {e}")
+        return config
+    ids = stored.get("preferred_server_ids", []) if isinstance(stored, dict) else None
+    version = stored.get("min_client_version", config["min_client_version"]) \
+        if isinstance(stored, dict) else None
+    if not (isinstance(ids, list) and all(isinstance(i, int) and not isinstance(i, bool) and i > 0
+                                          for i in ids)):
+        print(f"[client-config] ignoring {path}: preferred_server_ids must be a list of positive integers")
+        return config
+    if not (isinstance(version, int) and not isinstance(version, bool) and version >= 0):
+        print(f"[client-config] ignoring {path}: min_client_version must be a non-negative integer")
+        return config
+    return {"preferred_server_ids": ids, "min_client_version": version}
+
+
+@app.get("/client-config")
+def client_config():
+    return load_client_config()
 
 
 @app.get("/api/campus-check")
