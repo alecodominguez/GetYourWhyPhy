@@ -1,0 +1,4 @@
+# Development-only tools (not needed to run the client or the server).
+#   venv/bin/pip install -r requirements-dev.txt
+-r requirements.txt
+pytest>=8,<10
