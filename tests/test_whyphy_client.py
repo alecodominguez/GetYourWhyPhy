@@ -31,8 +31,8 @@ def client(monkeypatch):
     monkeypatch.setattr("builtins.input", fake_input)
     monkeypatch.setattr(WhyPhy, "get_signal_info", lambda: ("UAWiFi", "80%", "aa:bb:cc:dd:ee:ff"))
     monkeypatch.setattr(WhyPhy.bssid_resolver, "resolve_building", lambda bssid: None)
-    monkeypatch.setattr(WhyPhy, "measure_jitter", lambda *a, **k: 3.0)
-    monkeypatch.setattr(WhyPhy, "measure_packet_loss", lambda *a, **k: 0.0)
+    monkeypatch.setattr(WhyPhy, "measure_ping_stats", lambda *a, **k: (3.0, 0.5))
+    monkeypatch.setattr(WhyPhy, "measure_gateway_stats", lambda *a, **k: (0.8, 0.0))
     monkeypatch.setattr(WhyPhy.device_profile, "get_device_profile",
                         lambda: {"os": "macOS", "wifi_standard": "Wi-Fi 6"})
     monkeypatch.setattr(WhyPhy, "export_to_server",
@@ -53,6 +53,9 @@ def test_success_exports_engine_latency_and_metadata(client, monkeypatch, capsys
     for field in WhyPhy.SPEED_META_FIELDS:
         assert field in data
     assert data["st_ping_ms"] == 21.7 and data["server_id"] == 1234
+    assert data["jitter"] == 1.2                       # engine jitter, not the 8.8.8.8 ping's 3.0
+    assert data["packet_loss"] == 0.5                  # from the 8.8.8.8 ping
+    assert (data["gateway_jitter_ms"], data["gateway_loss_pct"]) == (0.8, 0.0)
     out = capsys.readouterr().out
     assert "Latency under load" in out and "48.0 ms" in out
     assert enter_prompt_reached(client)
@@ -106,4 +109,23 @@ def test_export_payload_carries_v3_fields(monkeypatch):
     WhyPhy.export_to_server(data, "Main Library")
     assert sent["client_version"] == 3
     assert sent["server_id"] == 1234 and sent["engine"] == "speedtest-cli/2.1.3"
-    assert set(WhyPhy.SPEED_META_FIELDS) <= set(sent)
+    assert set(WhyPhy.SPEED_META_FIELDS + WhyPhy.GATEWAY_FIELDS) <= set(sent)
+    assert sent["gateway_jitter_ms"] is None           # missing from data -> None
+
+
+def test_gateway_that_drops_icmp_reports_none(monkeypatch):
+    monkeypatch.setattr(WhyPhy.net_helpers, "default_gateway", lambda: "10.0.0.1")
+    monkeypatch.setattr(WhyPhy.net_helpers, "ping_stats", lambda host, count=20: ([], 100.0))
+    assert WhyPhy.measure_gateway_stats() == (None, None)
+
+
+def test_no_gateway_reports_none(monkeypatch):
+    monkeypatch.setattr(WhyPhy.net_helpers, "default_gateway", lambda: None)
+    assert WhyPhy.measure_gateway_stats() == (None, None)
+
+
+def test_ping_stats_uses_engine_jitter_definition(monkeypatch):
+    monkeypatch.setattr(WhyPhy.net_helpers, "ping_stats",
+                        lambda host, count=20: ([10, 12, 11, 30, 11], 0.0))
+    assert WhyPhy.measure_ping_stats() == (10.25, 0.0)
+    assert WhyPhy.measure_jitter() == 10.25 and WhyPhy.measure_packet_loss() == 0.0

@@ -22,6 +22,15 @@ CHANGELOG (Dec 2026, client version 3 - speed engine):
     bytes moved, the number of attempts and the engine name.
   - A failed speed test or any unexpected error prints a message and the
     window stays open until Enter (it used to crash and close).
+  - Jitter: the SCORED jitter now comes from speed_engine - the mean absolute
+    difference between consecutive TCP-connect RTTs to the same server the
+    throughput test used. (v2 scored the standard deviation of ICMP pings to
+    8.8.8.8, so v2 and v3 jitter aren't directly comparable.)
+  - Packet loss: one 20-ping run to 8.8.8.8 (it used to be two runs, 10 + 20
+    pings). That run is now only used for packet loss.
+  - Also sent, not scored: jitter and loss to the default gateway, which
+    isolates the wireless hop. None when the gateway can't be found or
+    doesn't answer pings.
 
 CHANGELOG (Nov 2026, data-quality pass):
   - measure_jitter() parsed only the last ping line, so jitter was always 0.0.
@@ -61,10 +70,12 @@ import re
 import locations  # Verify the location is on campus
 import os
 import certifi
+from concurrent.futures import ThreadPoolExecutor
 
 import bssid_resolver     # Automated Mapping
 import contributor        # anonymous per-install ID (for one-vote-per-contributor)
 import device_profile     # Device Profiling
+import net_helpers        # default gateway + ping parsing (shared with passive_monitor)
 import scoring
 
 # fix to set the SSL certificate path to the one provided by the certifi bundle
@@ -96,6 +107,8 @@ CLIENT_VERSION = 3
 SPEED_META_FIELDS = ("server_id", "server_sponsor", "server_distance_km",
                      "latency_loaded_ms", "st_ping_ms", "engine",
                      "bytes_received", "bytes_sent", "attempts")
+# Wireless-hop measurements (ping to the default gateway). Sent, not scored.
+GATEWAY_FIELDS = ("gateway_jitter_ms", "gateway_loss_pct")
 
 
 # NETWORK MEASUREMENT FUNCTIONS
@@ -106,59 +119,46 @@ def measure_speed():
     return speed_engine.run_speedtest()
 
 
+def measure_ping_stats(host="8.8.8.8", count=20):
+    """One ping run to `host`. Returns (jitter_ms, loss_pct); either is None
+    when it couldn't be measured, so a failed measurement is never scored as
+    perfect.
+
+    Jitter uses the same definition as speed_engine.jitter_ms (mean absolute
+    difference of consecutive RTTs). Since Dec 2026 (client v3) the SCORED
+    jitter comes from speed_engine; this run to 8.8.8.8 supplies packet loss.
+
+    Earlier bugs, fixed Nov 2026: jitter parsed only the last line of output
+    (always 0.0), and packet loss returned the packet count (20) on
+    macOS/Linux. The regexes in net_helpers read every reply line and the
+    number in front of the "%".
+    """
+    rtts, loss = net_helpers.ping_stats(host, count=count)
+    jitter = speed_engine.jitter_ms(rtts)
+    return (round(jitter, 2) if jitter is not None else None), loss
+
+
+def measure_gateway_stats(count=20):
+    """(jitter_ms, loss_pct) to the default gateway - the wireless hop only.
+    (None, None) if there's no gateway or it doesn't answer pings (many
+    campus gateways drop ICMP, which would otherwise look like 100% loss)."""
+    gateway = net_helpers.default_gateway()
+    if not gateway:
+        return None, None
+    rtts, loss = net_helpers.ping_stats(gateway, count=count)
+    if not rtts:
+        return None, None
+    jitter = speed_engine.jitter_ms(rtts)
+    return (round(jitter, 2) if jitter is not None else None), loss
+
+
+# Kept for anything that still imports the old names.
 def measure_jitter(host="8.8.8.8", count=10):
-    """
-    Jitter = standard deviation of the individual ping round-trip times.
-    High jitter = unstable connection (bad for voice/video calls).
-
-    Returns None (not 0.0) when fewer than 2 replies could be parsed, so a
-    failed measurement is never scored as perfect jitter.
-
-    Bug fix (Nov 2026): the marker loop used to sit OUTSIDE the
-    `for line in lines` loop, so only the last line of ping output (the summary,
-    which never contains "time=") was checked. rtts was always empty and every
-    native report was sent with jitter = 0.0.
-    """
-    system = platform.system()
-    # OS Command variation: Windows uses '-n', Unix uses '-c'
-    cmd = ["ping", "-n" if system == "Windows" else "-c", str(count), host]
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    except Exception:
-        return None
-
-    # Matches "time=12.3 ms" (macOS/Linux), "time=12ms" and "time<1ms" (Windows)
-    rtts = [float(m) for m in re.findall(r"time[=<]\s*([\d.]+)", result.stdout.lower())]
-    if len(rtts) < 2:
-        return None
-
-    mean = sum(rtts) / len(rtts)
-    variance = sum((r - mean) ** 2 for r in rtts) / len(rtts)
-    return round(variance ** 0.5, 2)
+    return measure_ping_stats(host, count)[0]
 
 
 def measure_packet_loss(host="8.8.8.8", count=20):
-    """
-    Runs a longer ping test and returns the % of packets lost, or None if the
-    summary line couldn't be parsed.
-
-    Bug fix (Nov 2026): the old parser returned the FIRST number on the
-    summary line. On macOS/Linux that line is "20 packets transmitted, 20
-    received, 0.0% packet loss", so it returned 20.0 (the packet count) every
-    time. Windows ("Lost = 0 (0% loss)") happened to work. Now we read the
-    number directly in front of the "%".
-    """
-    system = platform.system()
-    cmd = ["ping", "-n" if system == "Windows" else "-c", str(count), host]
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    except Exception:
-        return None
-
-    m = re.search(r"([\d.]+)%\s*(?:packet\s+)?loss", result.stdout.lower())
-    return round(float(m.group(1)), 1) if m else None
+    return measure_ping_stats(host, count)[1]
 
 
 def get_signal_info():
@@ -277,7 +277,7 @@ def export_to_server(data, location_name, source="native"):
         "source": source,
     }
     # Speed test metadata (client version 3+). Older servers ignore these.
-    payload.update({k: data.get(k) for k in SPEED_META_FIELDS})
+    payload.update({k: data.get(k) for k in SPEED_META_FIELDS + GATEWAY_FIELDS})
 
     try:
         response = requests.post(URL, json=payload, timeout=10)
@@ -336,19 +336,22 @@ def run_once():
         location_name = input("Enter your current building/location: ").strip()
 
     # 2. Data Gathering
-    print("[1/3] Speed Test...")
+    print("[1/2] Speed Test...")
     speed = measure_speed()
     if speed is None:
         print("\n[!] Couldn't reach a speed test server, so nothing was measured or uploaded.")
         print("    Check that you're connected to Wi-Fi, then try again.")
         return
     download, upload, latency = speed.download_mbps, speed.upload_mbps, speed.latency_ms
+    jitter = speed.jitter_ms   # scored jitter: same server as the throughput test
 
-    print("[2/3] Jitter...")
-    jitter = measure_jitter()
-
-    print("[3/3] Packet Loss...")
-    packet_loss = measure_packet_loss()
+    print("[2/2] Packet Loss (and the Wi-Fi hop to your router)...")
+    # Both ping runs take ~20 s, so run them side by side.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        internet = pool.submit(measure_ping_stats)
+        gateway = pool.submit(measure_gateway_stats)
+        _, packet_loss = internet.result()
+        gateway_jitter, gateway_loss = gateway.result()
 
     # 3. Scoring Logic (shared with the server via scoring.py; a metric that
     # couldn't be measured is left out and the remaining weights renormalised)
@@ -390,6 +393,9 @@ def run_once():
 
     loaded = f"{speed.latency_loaded_ms} ms" if speed.latency_loaded_ms is not None else "n/a"
     print(f"  {'Latency under load':<18} {loaded:>12}   (not scored: latency while downloading)")
+    if gateway_jitter is not None:
+        print(f"  {'Wi-Fi hop':<18} {gateway_jitter:>9} ms   (not scored: jitter to your router,"
+              f" {gateway_loss}% loss)")
     print(f"  Test server: {speed.server_sponsor} ({speed.server_name}), "
           f"{speed.server_distance_km} km away")
 
@@ -413,6 +419,8 @@ def run_once():
         export_data["device_os"] = profile["os"]
         export_data["device_wifi_standard"] = profile["wifi_standard"]
         export_data.update({k: getattr(speed, k) for k in SPEED_META_FIELDS})
+        export_data["gateway_jitter_ms"] = gateway_jitter
+        export_data["gateway_loss_pct"] = gateway_loss
 
         # /log-wifi also records this run as this contributor's BSSID vote.
         export_to_server(export_data, matched_building)

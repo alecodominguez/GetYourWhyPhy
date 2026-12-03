@@ -45,6 +45,7 @@ import WhyPhy
 import bssid_resolver
 import contributor
 import device_profile
+import net_helpers
 import scoring
 from locations import get_standard_name
 
@@ -146,23 +147,8 @@ class LocalDropQueue:
 # Network measurement helpers
 # ---------------------------------------------------------------------------
 def _default_gateway():
-    system = platform.system()
-    try:
-        if system == "Windows":
-            out = subprocess.check_output("ipconfig", shell=True).decode(errors="ignore")
-            for line in out.splitlines():
-                if "Default Gateway" in line and ":" in line:
-                    val = line.split(":", 1)[1].strip()
-                    if val:
-                        return val
-        else:
-            out = subprocess.check_output("netstat -rn", shell=True).decode(errors="ignore")
-            for line in out.splitlines():
-                if line.startswith("default") or line.startswith("0.0.0.0"):
-                    return line.split()[1]
-    except Exception:
-        pass
-    return "8.8.8.8"  # stable public fallback if the gateway can't be determined
+    # Stable public fallback if the gateway can't be determined.
+    return net_helpers.default_gateway() or "8.8.8.8"
 
 
 def _ping_once(host):
