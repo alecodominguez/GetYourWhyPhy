@@ -12,17 +12,40 @@ function buildingAliases(name) {
     return aliasMap.get(name) || [];
 }
 
-function filterTable() {
-    const query = document.getElementById("locationSearch").value;
-    const rows = document.querySelectorAll("tbody tr");
+// Filters both the building ranking and the recent-reports table. A match
+// beyond the "top N" cut is shown even while the list is collapsed.
+function filterBuildings() {
+    const query = document.getElementById("locationSearch").value.trim();
+    [["ranking", "rankingEmpty"], ["recent", "recentEmpty"]].forEach(([listId, emptyId]) => {
+        const list = document.getElementById(listId);
+        if (!list) return;
+        let shown = 0;
+        list.querySelectorAll("[data-building]").forEach(item => {
+            const name = item.dataset.building;
+            const hit = !query || WhyPhyFuzzy.match(query, name, buildingAliases(name)) !== null;
+            item.style.display = hit ? "" : "none";
+            item.classList.toggle("match", Boolean(query) && hit);
+            if (hit) shown++;
+        });
+        const empty = document.getElementById(emptyId);
+        if (empty) empty.hidden = shown > 0;
+        // "Show all" means nothing while a search is narrowing the list.
+        const toggle = document.querySelector(`[data-expands="${listId}"]`);
+        if (toggle) toggle.hidden = Boolean(query);
+    });
+}
 
-    rows.forEach(row => {
-        const locationCell = row.getElementsByTagName("td")[0];
-        if (locationCell) {
-            const text = (locationCell.textContent || locationCell.innerText).trim();
-            const hit = WhyPhyFuzzy.match(query, text, buildingAliases(text));
-            row.style.display = hit !== null ? "" : "none";
-        }
+// "Show all N buildings" / "Show more" toggles.
+function initExpanders() {
+    document.querySelectorAll("[data-expands]").forEach(btn => {
+        const list = document.getElementById(btn.dataset.expands);
+        btn.setAttribute("aria-controls", list.id);
+        btn.setAttribute("aria-expanded", "false");
+        btn.addEventListener("click", () => {
+            const expanded = list.classList.toggle("expanded");
+            btn.setAttribute("aria-expanded", String(expanded));
+            btn.textContent = expanded ? btn.dataset.less : btn.dataset.more;
+        });
     });
 }
 
@@ -50,6 +73,7 @@ function updateTime() {
 
 // 1st run and every minute update
 document.addEventListener('DOMContentLoaded', () => {
+    initExpanders();
     updateTime();
     setInterval(updateTime, 60000);
 });

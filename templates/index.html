@@ -6,44 +6,363 @@
     <title>GetYourWhyPhy</title>
     {% include "_brand_head.html" %}
     <link rel="stylesheet" href="/static/picker.css">
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --ua-red: #AB0520;
+            --ua-blue: #0C234B;
+            --muted: #5f6672;
+            --line: #e3e6eb;
+            --good: #28a745;
+            --ok: #ffc107;
+            --bad: #dc3545;
+        }
+
         body {
             font-family: 'Montserrat', sans-serif;
             margin: 0;
             background: #f0f2f5;
+            color: #1f2329;
         }
 
         main {
-            margin: 40px;
+            max-width: 960px;
+            margin: 32px auto;
+            padding: 0 24px;
         }
 
-        .site-footer {
-            text-align: center;
-            padding: 12px 40px 40px;
+        .card {
+            background: white;
+            padding: 28px 32px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+            margin-bottom: 24px;
         }
 
-        .site-footer .subtitle {
-            margin-bottom: 8px;
+        h1 {
+            color: var(--ua-red);
+            margin: 0 0 8px;
         }
 
-        .site-footer .footer-link {
+        h2 {
+            color: var(--ua-blue);
+            margin: 0;
+            font-size: 1.3rem;
+        }
+
+        .lead {
             margin: 0 0 20px;
+            line-height: 1.5;
         }
+
+        .muted {
+            color: var(--muted);
+            font-size: 0.85rem;
+        }
+
+        a {
+            color: var(--ua-blue);
+        }
+
+        /* ---------- Buttons ---------- */
+        .btn {
+            text-decoration: none;
+            border-radius: 6px;
+            font-weight: bold;
+            display: inline-block;
+            padding: 11px 22px;
+            border: 2px solid transparent;
+            transition: opacity 0.2s, background-color 0.2s, color 0.2s;
+        }
+
+        .btn:hover {
+            opacity: 0.85;
+        }
+
+        .btn-red { background: var(--ua-red); color: white; }
+        .btn-blue { background: var(--ua-blue); color: white; }
 
         /* Web Lite button: white with red lettering and a blue outline,
            like the UofA block A. */
         .btn-lite {
-            background-color: white;
-            color: #AB0520;
-            border: 3px solid #0C234B;
-            padding: 9px 22px;   /* 12px 25px minus the border, so it matches the other two */
+            background: white;
+            color: var(--ua-red);
+            border: 3px solid var(--ua-blue);
+            padding: 9px 21px;
         }
 
         .btn-lite:hover {
             opacity: 1;
-            background-color: #AB0520;
+            background: var(--ua-red);
             color: white;
+        }
+
+        .btn-quiet {
+            background: none;
+            border: 1px solid var(--ua-blue);
+            color: var(--ua-blue);
+            padding: 7px 16px;
+            font: inherit;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border-radius: 20px;
+            cursor: pointer;
+        }
+
+        .btn-quiet:hover,
+        .btn-quiet:focus-visible {
+            background: var(--ua-blue);
+            color: white;
+        }
+
+        .cta-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+
+        /* ---------- Section headers + search ---------- */
+        .section-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            flex-wrap: wrap;
+            gap: 4px 12px;
+            margin-bottom: 14px;
+        }
+
+        .study-spot-picker {
+            margin: 0 0 18px;
+        }
+
+        .visually-hidden {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap;
+        }
+
+        .no-match {
+            padding: 12px 0;
+        }
+
+        /* ---------- Score pills ---------- */
+        .badge {
+            padding: 5px 10px;
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            color: white;
+            display: inline-block;
+            min-width: 44px;
+            text-align: center;
+        }
+
+        .status-fast { background-color: var(--good); }
+        .status-average { background-color: var(--ok); color: #212529; }
+        .status-slow { background-color: var(--bad); }
+
+        /* ---------- Building ranking ---------- */
+        .ranking {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            border-top: 1px solid var(--line);
+        }
+
+        .ranking > li {
+            border-bottom: 1px solid var(--line);
+        }
+
+        .ranking summary {
+            display: grid;
+            grid-template-columns: 2.2em 1fr auto;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 4px;
+            cursor: pointer;
+            list-style: none;
+        }
+
+        .ranking summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .ranking summary:hover {
+            background: #f8f9fb;
+        }
+
+        .rank {
+            color: var(--muted);
+            font-weight: 700;
+            text-align: right;
+        }
+
+        .rank-name {
+            display: block;
+            font-weight: 700;
+        }
+
+        .rank-name .muted {
+            font-weight: normal;
+            margin-left: 6px;
+        }
+
+        .limited-tag {
+            margin-left: 8px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            padding: 1px 7px;
+            border-radius: 8px;
+            border: 1px dashed var(--muted);
+            color: var(--muted);
+            cursor: help;
+            white-space: nowrap;
+        }
+
+        .ranking .limited .rank-score {
+            opacity: 0.75;
+        }
+
+        .rating-bar {
+            display: block;
+            height: 6px;
+            background: #e9ecef;
+            border-radius: 3px;
+            overflow: hidden;
+            margin-top: 7px;
+        }
+
+        .rating-bar > span {
+            display: block;
+            height: 100%;
+        }
+
+        .rank-score {
+            font-size: 1rem;
+            min-width: 52px;
+        }
+
+        .rank-detail {
+            margin: 0 4px 14px calc(2.2em + 16px);
+            padding: 10px 14px;
+            background: #f8f9fb;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            line-height: 1.7;
+        }
+
+        .rank-detail table {
+            border-collapse: collapse;
+        }
+
+        .rank-detail td {
+            padding: 0 16px 0 0;
+            border: none;
+        }
+
+        .list-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 14px;
+        }
+
+        .method-note summary {
+            cursor: pointer;
+            color: var(--ua-blue);
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+
+        .method-note p {
+            font-size: 0.85rem;
+            color: var(--muted);
+            line-height: 1.5;
+            max-width: 70ch;
+        }
+
+        /* Rows beyond the first few are hidden until "Show all" (script.js). */
+        .collapsible:not(.expanded) .extra:not(.match) {
+            display: none;
+        }
+
+        /* ---------- Recent reports ---------- */
+        table.reports {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.92rem;
+        }
+
+        .reports th,
+        .reports td {
+            padding: 10px 8px;
+            text-align: left;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .reports th {
+            color: var(--muted);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .reports td:first-child {
+            font-weight: 700;
+        }
+
+        .reports .adj {
+            display: table;
+            font-size: 0.75rem;
+            color: var(--muted);
+            margin-top: 3px;
+        }
+
+        .source-tag {
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 10px;
+            background: #e8edf5;
+            color: var(--ua-blue);
+            white-space: nowrap;
+        }
+
+        .source-tag.web_lite {
+            background: #fbe9ec;
+            color: var(--ua-red);
+        }
+
+        .info-tip {
+            cursor: help;
+            border-bottom: 1px dotted currentColor;
+        }
+
+        /* ---------- Get the app ---------- */
+        .get-app p {
+            line-height: 1.5;
+        }
+
+        .install-notes {
+            font-size: 0.85rem;
+            color: var(--muted);
+            margin: 14px 0 0;
+            padding-left: 18px;
+        }
+
+        .site-footer {
+            text-align: center;
+            padding: 0 24px 40px;
+        }
+
+        .site-footer .tagline {
+            font-weight: bold;
         }
 
         .site-footer img {
@@ -51,339 +370,119 @@
             width: auto;
         }
 
-        /* "Want to contribute?" box: heading always visible, details collapse */
-        .contribute-box {
-            text-align: center;
-            margin-bottom: 30px;
-            padding: 20px;
-            border: 2px dashed #0C234B;
-            border-radius: 10px;
-        }
-
-        .contribute-box h3 {
-            margin: 0 0 10px;
-        }
-
-        .contribute-box summary {
-            display: inline-block;
-            cursor: pointer;
-            list-style: none;
-            font-weight: bold;
-            color: #0C234B;
-            padding: 8px 18px;
-            border: 1px solid #0C234B;
-            border-radius: 20px;
-            user-select: none;
-        }
-
-        .contribute-box summary::-webkit-details-marker {
-            display: none;
-        }
-
-        .contribute-box summary::after {
-            content: " \25BE";   /* ▾ */
-        }
-
-        .contribute-box details[open] summary::after {
-            content: " \25B4";   /* ▴ */
-        }
-
-        .contribute-box summary:hover,
-        .contribute-box summary:focus-visible {
-            background: #0C234B;
-            color: white;
-        }
-
-        .card {
-            background: white;
-            padding: 20px;
-            border-radius: 8px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-        }
-
-        h1 {
-            color: #AB0520;
-        }
-
-        /* UA Red */
-        .subtitle {
-            font-weight: bold;
-            color: #000000;
-            font-size: 1.1rem;
-            margin-bottom: 25px;
-            line-height: 1.5;
-        }
-
-        .study-spot-picker {
-            margin: 20px 0;
-        }
-
-        #locationSearch {
-            width: 100%;
-            padding: 12px;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            box-sizing: border-box;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        th, td {
-            padding: 12px;
-            text-align: left;
-            border-bottom: 1px solid #ddd;
-        }
-
-        th {
-            background-color: #0C234B;
-            color: white;
-        }
-
-        /* UA Blue */
-        tbody tr:nth-child(even) {
-            background-color: #f8f9fa;
-        }
-
-        /* light Gray for Zebra striping table*/
-        td:first-child {
-            font-weight: bold;
-            color: #2d2d2d;
-        }
-
-        /* bolding Location names, 1st col*/
-        .badge {
-            padding: 6px 12px;
-            border-radius: 12px;
-            font-weight: 600;
-            font-size: 0.85rem;
-            color: white;
-            display: inline-block;
-            min-width: 60px;
-            text-align: center;
-        }
-
-        .status-fast {
-            background-color: #28a745;
-        }
-
-        /* Green for high score */
-        .status-average {
-            background-color: #ffc107;
-            color: #212529;
-        }
-
-        /* Yellow with black font */
-        .status-slow {
-            background-color: #dc3545;
-        }
-
-        /* Red for low score */
-        .btn {
-            text-decoration: none;
-            border-radius: 5px;
-            font-weight: bold;
-            display: inline-block;
-            transition: opacity 0.2s;
-        }
-
-        .btn:hover {
-            opacity: 0.8;
-        }
-
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-            gap: 15px;
-            margin-bottom: 30px;
-        }
-
-        .stat-card {
-            background: #1a1a1a;
-            padding: 15px;
-            border: 1px solid #333;
-            border-radius: 8px;
-        }
-
-        .rating-bar-container {
-            height: 8px;
-            background: #333;
-            border-radius: 4px;
-            overflow: hidden;
-            margin-top: 10px;
-        }
-
-        .rating-bar-fill {
-            height: 100%;
-            transition: width 0.5s ease-in-out;
-        }
-
-        .average-card {
-            border-left: 5px solid #ab0520; /* UofA Red */
-            background: #f4f4f4;
-            margin: 10px 0;
-            padding: 10px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .score-badge {
-            background: #001c48; /* UofA Blue */
-            color: white;
-            padding: 5px 10px;
-            border-radius: 20px;
-            font-weight: bold;
-        }
-
-        .adjusted-note {
-            color: #666;
-            margin-left: 6px;
-        }
-
-        .info-tip {
-            cursor: help;
-            color: #0C234B;
-            font-weight: normal;
-            border-bottom: 1px dotted #0C234B;
-        }
         /* ---------- Phones ---------- */
         @media (max-width: 640px) {
             main {
-                margin: 16px 12px;
+                margin: 16px auto;
+                padding: 0 12px;
             }
 
             .card {
-                padding: 16px;
+                padding: 18px 16px;
             }
 
-            .site-footer {
-                padding: 8px 16px 32px;
+            .cta-row .btn {
+                flex: 1 1 100%;
+                text-align: center;
             }
 
-            .subtitle {
-                font-size: 1rem;
+            .rank-detail {
+                margin-left: 4px;
             }
 
-            .contribute-box {
-                padding: 16px 12px;
-            }
-
-            .download-buttons {
-                flex-direction: column;
-            }
-
-            .stats-grid {
-                grid-template-columns: 1fr;
-            }
-
-            .average-card > div:first-child {
-                margin-right: 12px !important;
-            }
-
-            /* Recent-reports table becomes one card per report */
-            table, tbody, tr, td {
+            /* Recent reports become one compact card per report */
+            table.reports, .reports tbody, .reports tr, .reports td {
                 display: block;
                 width: 100%;
             }
 
-            thead {
+            .reports thead {
                 display: none;
             }
 
-            tbody tr {
-                border: 1px solid #ddd;
-                border-left: 5px solid #0C234B;
+            .reports tbody tr {
+                border: 1px solid var(--line);
+                border-left: 4px solid var(--ua-blue);
                 border-radius: 8px;
-                margin-bottom: 12px;
+                margin-bottom: 10px;
                 padding: 4px 12px;
                 box-sizing: border-box;
             }
 
-            tbody tr:nth-child(even) {
-                background-color: white;
-            }
-
-            td {
+            .reports td {
                 display: flex;
-                justify-content: space-between;
+                justify-content: flex-end;
                 align-items: center;
-                gap: 12px;
-                padding: 8px 0;
+                gap: 6px;
+                padding: 4px 0;
                 text-align: right;
                 box-sizing: border-box;
-            }
-
-            td::before {
-                content: attr(data-label);
-                font-weight: bold;
-                color: #0C234B;
-                text-align: left;
-                flex-shrink: 0;
-            }
-
-            tbody tr td:last-child {
                 border-bottom: none;
             }
 
-            /* Location is the card's title, so no label */
-            td:first-child {
-                display: block;
+            .reports td::before {
+                content: attr(data-label);
+                font-weight: 600;
+                color: var(--muted);
                 text-align: left;
-                font-size: 1.05rem;
-                color: #AB0520;
+                flex-shrink: 0;
+                margin-right: auto;
             }
 
-            td:first-child::before {
+            .reports td:first-child {
+                display: block;
+                text-align: left;
+                font-size: 1.02rem;
+                color: var(--ua-red);
+            }
+
+            .reports td:first-child::before {
                 content: none;
+            }
+
+            .reports .adj {
+                display: inline;
+                margin: 0 0 0 6px;
             }
         }
     </style>
 </head>
 <body>
 {% include "_site_header.html" %}
+
+{% macro status_class(score) -%}
+{{ "status-fast" if score >= 80 else "status-average" if score >= 50 else "status-slow" }}
+{%- endmacro %}
+{% macro plural(n, word) -%}
+{{ n }} {{ word }}{{ "s" if n != 1 }}
+{%- endmacro %}
+{% set method_names = {"native": "Desktop app", "web_lite": "Web Lite"} %}
+{% set source_names = {"native": "Desktop", "web_lite": "Web Lite", "passive": "Monitor"} %}
+{% set top_n = 10 %}
+{% set recent_n = 8 %}
+
 <main>
-<div class="card">
-    <div class="contribute-box">
-        <h3>Want to contribute?</h3>
-        <details>
-        <summary>Submit a WhyPhy report</summary>
-        <p>Download the tool on your PC, <a href="https://map.arizona.edu/" target="_blank" rel="noopener noreferrer">enter your building</a>, and help map the UofA! Simple.</p>
-        <div class="download-buttons" style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
-            <a href="/downloads/WhyPhy_Mac.zip" download class="btn"
-               style="background-color: #AB0520; color: white; padding: 12px 25px;">
-                Get WhyPhy for macOS
-            </a>
-            <a href="/downloads/WhyPhy_Windows.zip" download class="btn"
-               style="background-color: #0C234B; color: white; padding: 12px 25px;">
-                Get WhyPhy for Windows
-            </a>
-        </div>
-        <p style="font-weight: bold; font-size: 0.8em; color: #666; margin-top: 15px;">
-            Note: You may get a warning when trying to open.
-        </p>
-        <p style="font-size: 0.8em; color: #666; margin-top: 15px;">
-            macOS --> Go to System Settings > Security & Privacy > scroll all the way down and click "Open Anyway".
-        </p>
-        <p style="font-size: 0.8em; color: #666; margin-top: 15px;">
-            Windows --> "More Info" > "Run anyway".
-        </p>
-        <p style="margin-top: 25px;">Don't want to install anything? Try our web version below.</p>
-        <div class="download-buttons" style="display: flex; gap: 10px; justify-content: center; margin-top: 15px;">
-            <a href="/lite" class="btn btn-lite">Try WhyPhy Web Lite</a>
-        </div>
-        </details>
+<section class="card">
+    <h1>UofA WhyPhy Leaderboard</h1>
+    <p class="lead">Crowdsourced Wi-Fi scores for buildings across the UofA. Find a good study spot, or test the one you're in.</p>
+    <div class="cta-row">
+        <a href="/lite" class="btn btn-lite">Test your spot in the browser</a>
+        <a href="#get-app" class="btn btn-blue">Get the desktop app</a>
+    </div>
+</section>
+
+<section class="card" aria-labelledby="ranking-title">
+    <div class="section-head">
+        <h2 id="ranking-title">Building rankings</h2>
+        {% if ranking %}
+        <span class="muted">{{ plural(ranking|length, "building") }} &middot; {{ plural(ranking|sum(attribute="test_count"), "report") }}</span>
+        {% endif %}
     </div>
 
-    <h1>UofA WhyPhy Leaderboard</h1>
-    <p class="subtitle">A place to see recent WiFi performance reports from across the UofA so you can find the best
-        spot to ace these last few weeks of school ;)</p>
-    <label for="locationSearch">Find a Study Spot:</label>
+    <label for="locationSearch" class="visually-hidden">Find a building</label>
     <div class="picker study-spot-picker">
-        <input type="text" id="locationSearch" class="picker-input" oninput="filterTable()"
-               placeholder="Search by building name..." autocomplete="off" role="combobox"
+        <input type="text" id="locationSearch" class="picker-input" oninput="filterBuildings()"
+               placeholder="Find a building..." autocomplete="off" role="combobox"
                aria-autocomplete="list" aria-controls="campusList" aria-expanded="false">
         <ul id="campusList" class="picker-list" role="listbox" hidden>
             {% for building in buildings %}
@@ -393,120 +492,140 @@
         <div class="picker-empty" hidden>No buildings match that. Try a shorter word.</div>
     </div>
 
-    {# Each card is an average of per-contributor averages (see LEADERBOARD_SQL
-       in server.py), so one person running many tests counts once. #}
-    {% macro stat_cards(stats) %}
-        <div class="stats-grid">
-            {% for stat in stats %}
-            {% set score = stat.avg_score|default(0) %}
-            {% set adjusted = stat.avg_score_adjusted %}
-            {% set bar_color = "#28a745" if score >= 80 else "#ffc107" if score >= 50 else "#dc3545" %}
-
-            <div class="average-card">
-                <div style="flex-grow: 1; margin-right: 20px;">
-                    <strong>{{ stat.location }}</strong>
-                    <small>({{ stat.test_count }} report{{ "s" if stat.test_count != 1 }} from {{ stat.contributor_count }} contributor{{ "s" if stat.contributor_count != 1 }})</small>
-                    {% if adjusted is not none %}
-                    <small class="adjusted-note" title="Average score after adjusting for each contributor's Wi-Fi hardware generation.">
-                        &middot; device-adjusted avg: {{ "%.1f"|format(adjusted) }}
-                    </small>
-                    {% endif %}
-
-                    <div class="rating-bar-container" style="margin-top: 8px;">
-                        <div class="rating-bar-fill"
-                             style="width: {{ score }}%; background-color: {{ bar_color }};">
-                        </div>
-                    </div>
+    {% if ranking %}
+    {# One entry per building: a weighted average of per-contributor averages
+       across the desktop app and Web Lite (merge_methods in server.py). #}
+    <ol class="ranking collapsible" id="ranking">
+        {% for b in ranking %}
+        <li class="{{ 'extra' if loop.index > top_n }}{{ ' limited' if b.limited_data }}" data-building="{{ b.location }}">
+            <details>
+                <summary>
+                    <span class="rank">{{ loop.index }}</span>
+                    <span>
+                        <span class="rank-name">{{ b.location }}<span class="muted">{{ plural(b.contributor_count, "contributor") }}{% if b.methods|length == 1 and b.methods[0].method == "web_lite" %} &middot; Web Lite only{% endif %}</span>{% if b.limited_data %}<span class="limited-tag" title="Too few contributors for a confident ranking, so this building is ranked closer to the campus average than its score alone would place it.">limited data</span>{% endif %}</span>
+                        <span class="rating-bar" aria-hidden="true"><span class="{{ status_class(b.score) }}" style="width: {{ b.score }}%;"></span></span>
+                    </span>
+                    <span class="badge rank-score {{ status_class(b.score) }}">{{ "%.1f"|format(b.score) }}</span>
+                </summary>
+                <div class="rank-detail">
+                    <table>
+                        {% for m in b.methods %}
+                        <tr>
+                            <td>{{ method_names[m.method] }}</td>
+                            <td><strong>{{ "%.1f"|format(m.avg_score) }}</strong></td>
+                            <td class="muted">{{ plural(m.test_count, "report") }} from {{ plural(m.contributor_count, "contributor") }}</td>
+                        </tr>
+                        {% endfor %}
+                        {% if b.score_adjusted is not none %}
+                        <tr>
+                            <td><span class="info-tip" tabindex="0" title="Average score after adjusting download speed for each contributor's Wi-Fi hardware generation. Shown alongside, never instead of, the ranking score.">Device-adjusted</span></td>
+                            <td><strong>{{ "%.1f"|format(b.score_adjusted) }}</strong></td>
+                            <td></td>
+                        </tr>
+                        {% endif %}
+                    </table>
                 </div>
-                <div class="score-badge">
-                    {{ "%.1f"|format(score) }}
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-    {% endmacro %}
+            </details>
+        </li>
+        {% endfor %}
+    </ol>
+    <p class="no-match muted" id="rankingEmpty" hidden>No reports for that building yet. Be the first to test it!</p>
 
-    <section class="leaderboard-section">
-        <h2>Building Averages</h2>
-        {% if leaderboard_score == "legacy" %}
-        <p class="subtitle" style="font-size: 0.85em;">Since Dec 2026 the desktop app measures latency more accurately, which lowers it. So that newer reports don't outrank older ones just for that, these averages score every report with the original latency method.</p>
-        {% endif %}
-        {% if native_stats or lite_stats %}
-            {% if native_stats %}
-            <h3>WhyPhy client <small>(measured against the nearest speedtest.net server)</small></h3>
-            {{ stat_cards(native_stats) }}
+    <div class="list-footer">
+        <details class="method-note">
+            <summary>How is this calculated?</summary>
+            <p>Each contributor's reports are averaged first, so one person testing many times counts once.
+                A building's score then blends the desktop app and Web Lite: a desktop contributor counts fully and a
+                Web Lite contributor counts {{ "%g"|format(method_weights["web_lite"]) }}, because the browser test measures a different network
+                path (to whyphy.app rather than a nearby speed-test server) and tells buildings apart less sharply.
+                Tap a building to see each source's average.</p>
+            <p>Buildings with only a few contributors rank lower: for ordering, each building's score is pulled toward
+                the campus average as if it had {{ "%g"|format(prior_contributors) }} more contributors scoring exactly that average. The more people
+                test a building, the less this matters. The score shown is always the building's real average; buildings
+                marked <em>limited data</em> have fewer than {{ "%g"|format(prior_contributors) }} desktop contributors' worth of reports.</p>
+            {% if leaderboard_score == "legacy" %}
+            <p>Since Dec 2026 the desktop app measures latency more accurately, which lowers it. So that newer reports don't outrank older ones just for that, every report is scored here with the original latency method.</p>
             {% endif %}
-            {% if lite_stats %}
-            <h3>Web Lite <small>(browser test to whyphy.app &mdash; a different network path, so ranked separately)</small></h3>
-            {{ stat_cards(lite_stats) }}
-            {% endif %}
-        {% else %}
-        <p>No campus data collected yet. Be the first to submit a report!</p>
+        </details>
+        {% if ranking|length > top_n %}
+        <button type="button" class="btn-quiet" data-expands="ranking"
+                data-more="Show all {{ ranking|length }} buildings" data-less="Show top {{ top_n }}">Show all {{ ranking|length }} buildings</button>
         {% endif %}
-    </section>
+    </div>
+    {% else %}
+    <p>No campus data collected yet. Be the first to submit a report!</p>
+    {% endif %}
+</section>
 
-    <h2>Recent Reports</h2>
-    <table>
+<section class="card" aria-labelledby="recent-title">
+    <div class="section-head">
+        <h2 id="recent-title">Recent reports</h2>
+        <span class="muted">Latest {{ logs|length }}</span>
+    </div>
+    <table class="reports collapsible" id="recent">
         <thead>
         <tr>
             <th>Location</th>
-            <th>Download</th>
-            <th>Upload</th>
+            <th>Score</th>
+            <th>Down / Up</th>
             <th>Latency</th>
-            <th>WhyPhy Score</th>
-            <th>
-                Device-Adjusted
-                <span class="info-tip" tabindex="0"
-                      title="Scores download speed relative to that device's own Wi-Fi generation (802.11n/ac/ax), so older hardware isn't unfairly compared to newer laptops. Shown alongside, never instead of, the absolute WhyPhy Score - the leaderboard ranks on the absolute score.">&#9432;</span>
-            </th>
-            <th>Reported</th>
+            <th>Source</th>
+            <th>When</th>
         </tr>
         </thead>
         <tbody>
         {% for log in logs %}
-        <tr>
+        <tr class="{{ 'extra' if loop.index > recent_n }}" data-building="{{ log.location }}">
             <td data-label="Location">{{ log.location }}</td>
-            <td data-label="Download">{{ log.download }} Mbps</td>
-            <td data-label="Upload">{{ log.upload }} Mbps</td>
-            <td data-label="Latency">{{ log.latency }} ms</td>
-            <td data-label="WhyPhy Score">
-						{% if log.score is not none %}
-						<span class="badge {% if log.score >= 80 %}status-fast{% elif log.score >= 50 %}status-average{% else %}status-slow{% endif %}"
-						      {% if log.jitter_valid == false or log.packet_loss_valid == false %}title="Scored without {{ 'jitter' if log.jitter_valid == false }}{{ ' and ' if log.jitter_valid == false and log.packet_loss_valid == false }}{{ 'packet loss' if log.packet_loss_valid == false }}: that measurement was unreliable on this client version."{% endif %}>
-							{{ log.score }}
-						</span>
-						{% else %}
-						<span style="color: #999;">&mdash;</span>
-						{% endif %}
-            </td>
-            <td data-label="Device-Adjusted">
+            <td data-label="Score">
+                {% if log.score is not none %}
+                <span class="badge {{ status_class(log.score) }}"
+                      {% if log.jitter_valid == false or log.packet_loss_valid == false %}title="Scored without {{ 'jitter' if log.jitter_valid == false }}{{ ' and ' if log.jitter_valid == false and log.packet_loss_valid == false }}{{ 'packet loss' if log.packet_loss_valid == false }}: that measurement was unreliable on this client version."{% endif %}>{{ log.score }}</span>
                 {% if log.score_adjusted is not none %}
-                <span class="badge {% if log.score_adjusted >= 80 %}status-fast{% elif log.score_adjusted >= 50 %}status-average{% else %}status-slow{% endif %}"
-                      title="{{ log.device_wifi_standard }} adapter">
-                    {{ log.score_adjusted }}
-                </span>
+                <span class="adj info-tip" tabindex="0" title="Device-adjusted score: download speed judged against this device's {{ log.device_wifi_standard }} adapter instead of a fixed scale.">adj {{ log.score_adjusted }}</span>
+                {% endif %}
                 {% else %}
-                <span style="color: #999;">&mdash;</span>
+                <span class="muted">&mdash;</span>
                 {% endif %}
             </td>
-            <td data-label="Reported">
-						<span class="time-ago"
-                              data-timestamp="{{ log.timestamp|utc_iso }}">
-							{{ log.timestamp|utc_iso }}
-						</span>
+            <td data-label="Down / Up">{{ log.download }} / {{ log.upload }} <span class="muted">Mbps</span></td>
+            <td data-label="Latency">{{ log.latency }} <span class="muted">ms</span></td>
+            <td data-label="Source"><span class="source-tag {{ log.source }}">{{ source_names.get(log.source, log.source) }}</span></td>
+            <td data-label="When">
+                <span class="time-ago" data-timestamp="{{ log.timestamp|utc_iso }}">{{ log.timestamp|utc_iso }}</span>
             </td>
         </tr>
         {% endfor %}
         </tbody>
     </table>
-</div>
+    <p class="no-match muted" id="recentEmpty" hidden>No recent reports for that building.</p>
+    {% if logs|length > recent_n %}
+    <div class="list-footer">
+        <span></span>
+        <button type="button" class="btn-quiet" data-expands="recent"
+                data-more="Show {{ logs|length - recent_n }} more" data-less="Show fewer">Show {{ logs|length - recent_n }} more</button>
+    </div>
+    {% endif %}
+</section>
+
+<section class="card get-app" id="get-app" aria-labelledby="get-app-title">
+    <h2 id="get-app-title">Contribute a report</h2>
+    <p>The desktop app gives the most accurate reading. Download it, <a href="https://map.arizona.edu/" target="_blank" rel="noopener noreferrer">pick your building</a>, and run a test. Don't want to install anything? <a href="/lite">Web Lite</a> runs in your browser.</p>
+    <div class="cta-row">
+        <a href="/downloads/WhyPhy_Mac.zip" download class="btn btn-red">Get WhyPhy for macOS</a>
+        <a href="/downloads/WhyPhy_Windows.zip" download class="btn btn-blue">Get WhyPhy for Windows</a>
+    </div>
+    <ul class="install-notes">
+        <li>You may get a warning when you open it the first time.</li>
+        <li>macOS: System Settings &rsaquo; Privacy &amp; Security, scroll down, click "Open Anyway".</li>
+        <li>Windows: "More info" &rsaquo; "Run anyway".</li>
+    </ul>
+</section>
 </main>
 
 <footer class="site-footer">
-    <p class="subtitle">By UofA students, for UofA students</p>
-    <p class="footer-link">
-        Learn more in our <a href="https://github.com/alecodominguez/GetYourWhyPhy" target="_blank" rel="noopener noreferrer">GitHub</a> Repository
-    </p>
+    <p class="tagline">By UofA students, for UofA students</p>
+    <p>Learn more in our <a href="https://github.com/alecodominguez/GetYourWhyPhy" target="_blank" rel="noopener noreferrer">GitHub</a> repository</p>
     <img src="/static/brand/whyphy-logo-horizontal-light.svg" alt="WhyPhy" height="56">
 </footer>
 
