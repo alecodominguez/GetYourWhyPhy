@@ -428,6 +428,9 @@
 
     <section class="leaderboard-section">
         <h2>Building Averages</h2>
+        {% if leaderboard_score == "legacy" %}
+        <p class="subtitle" style="font-size: 0.85em;">Since Dec 2026 the desktop app measures latency more accurately, which lowers it. So that newer reports don't outrank older ones just for that, these averages score every report with the original latency method.</p>
+        {% endif %}
         {% if native_stats or lite_stats %}
             {% if native_stats %}
             <h3>WhyPhy client <small>(measured against the nearest speedtest.net server)</small></h3>

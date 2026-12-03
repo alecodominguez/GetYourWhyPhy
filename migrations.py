@@ -257,6 +257,42 @@ def _migration_5_speed_metadata(conn, db_path, log):
     return {"rows_labelled": labelled, "latency_method_counts": counts}
 
 
+def _migration_6_legacy_scores(conn, db_path, log):
+    """Dec 2026: a legacy-comparable score for every row (see scoring.py), so
+    the leaderboard can keep ranking client-v3 rows fairly against older ones.
+    Derived from the stored raw metrics; nothing raw is changed."""
+    if "wifi_logs" not in _tables(conn):
+        return {}
+    _add_column(conn, "wifi_logs", "score_legacy", "FLOAT", log)
+    _add_column(conn, "wifi_logs", "score_adjusted_legacy", "FLOAT", log)
+    # Rows from older clients and Web Lite: the legacy score IS the score, so
+    # copy it - the leaderboard can't shift for any existing row on deploy.
+    copied = conn.execute("""UPDATE wifi_logs
+        SET score_legacy = score, score_adjusted_legacy = score_adjusted
+        WHERE score_legacy IS NULL AND score IS NOT NULL
+          AND COALESCE(latency_method, '') != 'tcp_connect_median'""").rowcount
+    # Client-v3 rows: recompute from the stored raw metrics with st_ping_ms.
+    rows = conn.execute("""SELECT id, download, upload, latency, jitter, packet_loss,
+                                  jitter_valid, packet_loss_valid, device_wifi_standard,
+                                  latency_method, st_ping_ms
+                           FROM wifi_logs
+                           WHERE score_legacy IS NULL
+                             AND latency_method = 'tcp_connect_median'""").fetchall()
+    filled = no_comparable = 0
+    for (rid, dl, ul, lat, jit, loss, jv, lv, std, method, st_ping) in rows:
+        raw = {"download": dl, "upload": ul, "latency": lat,
+               "jitter": jit if jv else None, "packet_loss": loss if lv else None}
+        legacy, legacy_adj = scoring.compute_legacy_scores(raw, method, st_ping, std)
+        if legacy is None:
+            no_comparable += 1
+            continue
+        conn.execute("UPDATE wifi_logs SET score_legacy = ?, score_adjusted_legacy = ? WHERE id = ?",
+                     (legacy, legacy_adj, rid))
+        filled += 1
+    return {"legacy_scores_copied": copied, "legacy_scores_computed_v3": filled,
+            "v3_rows_without_st_ping": no_comparable}
+
+
 MIGRATIONS = [
     (1, "Nov 2026 data quality: contributors, bssid_votes, validity flags, score recompute",
      _migration_1_data_quality),
@@ -268,6 +304,8 @@ MIGRATIONS = [
      _migration_4_building_renames),
     (5, "Dec 2026 speed test metadata + latency_method (client version 3)",
      _migration_5_speed_metadata),
+    (6, "Dec 2026 legacy-comparable scores for the leaderboard",
+     _migration_6_legacy_scores),
 ]
 
 
@@ -292,22 +330,34 @@ def upgrade(db_path, dry_run=False, log=print):
         has_data = "wifi_logs" in _tables(conn) and \
             conn.execute("SELECT COUNT(*) FROM wifi_logs").fetchone()[0] > 0
         results = {}
-        for version, description, fn in pending:
-            if has_data and not dry_run:
-                _backup(conn, db_path, version, log)
-            log(f"[migrations] {'(dry run) ' if dry_run else ''}applying v{version}: {description}")
+        # A dry run applies every pending migration in ONE transaction and
+        # rolls it back at the end, so a later migration can see the columns
+        # an earlier one added. A real run commits each migration separately.
+        if dry_run:
             conn.execute("BEGIN")
-            try:
-                summary = fn(conn, None if dry_run else db_path, log)
-                conn.execute("INSERT INTO schema_migrations VALUES (?, ?, ?)",
-                             (version, description, datetime.now(timezone.utc).isoformat()))
-                conn.execute("ROLLBACK" if dry_run else "COMMIT")
-            except Exception:
+        try:
+            for version, description, fn in pending:
+                if has_data and not dry_run:
+                    _backup(conn, db_path, version, log)
+                log(f"[migrations] {'(dry run) ' if dry_run else ''}applying v{version}: {description}")
+                if not dry_run:
+                    conn.execute("BEGIN")
+                try:
+                    summary = fn(conn, None if dry_run else db_path, log)
+                    conn.execute("INSERT INTO schema_migrations VALUES (?, ?, ?)",
+                                 (version, description, datetime.now(timezone.utc).isoformat()))
+                    if not dry_run:
+                        conn.execute("COMMIT")
+                except Exception:
+                    if not dry_run:
+                        conn.execute("ROLLBACK")
+                    raise
+                for k, v in summary.items():
+                    log(f"    {k}: {v}")
+                results[version] = summary
+        finally:
+            if dry_run:
                 conn.execute("ROLLBACK")
-                raise
-            for k, v in summary.items():
-                log(f"    {k}: {v}")
-            results[version] = summary
         return results
     finally:
         conn.close()

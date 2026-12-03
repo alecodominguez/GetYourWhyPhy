@@ -114,3 +114,27 @@ def test_server_and_backfill_agree_on_latency_method():
                                                          "client_version": v}))
             for s, v in cases]
     assert backfilled == live
+
+
+def test_dry_run_with_several_pending_migrations_changes_nothing(tmp_path):
+    # Migration 6 reads a column migration 5 adds; a dry run must still work.
+    db = tmp_path / "pre_v5.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, "
+                 "description TEXT, applied_at TEXT)")
+    conn.executemany("INSERT INTO schema_migrations VALUES (?, 'old', 'x')", [(1,), (2,), (3,), (4,)])
+    conn.execute("""CREATE TABLE wifi_logs (id INTEGER PRIMARY KEY, source VARCHAR,
+        client_version INTEGER, download FLOAT, upload FLOAT, latency FLOAT, jitter FLOAT,
+        packet_loss FLOAT, jitter_valid BOOLEAN, packet_loss_valid BOOLEAN,
+        device_wifi_standard VARCHAR, score FLOAT, score_adjusted FLOAT)""")
+    conn.execute("INSERT INTO wifi_logs (source, client_version, download, upload, latency, score) "
+                 "VALUES ('native', 2, 100, 20, 30, 70)")
+    conn.commit()
+    conn.close()
+    results = migrations.upgrade(str(db), dry_run=True, log=lambda *a: None)
+    assert set(results) == {5, 6}
+    conn = sqlite3.connect(db)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(wifi_logs)")}
+    assert "latency_method" not in cols and "score_legacy" not in cols
+    assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == 4
+    assert not list(tmp_path.glob("*.bak"))              # dry run makes no backup

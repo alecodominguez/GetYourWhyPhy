@@ -144,6 +144,11 @@ class WiFiLog(Base):
     latency_method = Column(String, nullable=True)
     gateway_jitter_ms = Column(Float, nullable=True)     # wireless hop only (not scored)
     gateway_loss_pct = Column(Float, nullable=True)
+    # Legacy-comparable scores (migration 6, scoring.compute_legacy_scores):
+    # equal to score / score_adjusted for older clients; for client v3 they use
+    # st_ping_ms as latency and leave jitter out. Derived, like score.
+    score_legacy = Column(Float, nullable=True)
+    score_adjusted_legacy = Column(Float, nullable=True)
     timestamp = Column(UTCDateTime, default=_utcnow)
 
     # Leaderboard + time-of-day queries filter/group by building, then time.
@@ -405,6 +410,10 @@ def log_wifi(data: WiFiData):
         "packet_loss": data.packet_loss if packet_loss_valid else None,
     }
 
+    latency_method = latency_method_for(data)
+    score_legacy, score_adjusted_legacy = scoring.compute_legacy_scores(
+        raw, latency_method, data.st_ping_ms, data.device_wifi_standard)
+
     db = SessionLocal()
     try:
         _touch_contributor(db, data.contributor_id)
@@ -422,7 +431,8 @@ def log_wifi(data: WiFiData):
             server_id=data.server_id, server_sponsor=data.server_sponsor,
             server_distance_km=data.server_distance_km,
             latency_loaded_ms=data.latency_loaded_ms, st_ping_ms=data.st_ping_ms,
-            engine=data.engine, latency_method=latency_method_for(data),
+            engine=data.engine, latency_method=latency_method,
+            score_legacy=score_legacy, score_adjusted_legacy=score_adjusted_legacy,
             gateway_jitter_ms=data.gateway_jitter_ms, gateway_loss_pct=data.gateway_loss_pct,
         ))
 
@@ -625,12 +635,22 @@ _WHO = "COALESCE(contributor_id, 'row:' || id)"
 # existed (campus_network IS NULL) are trusted and shown.
 _VISIBLE = "(campus_network IS NULL OR campus_network = 1)"
 
+# Which score the leaderboard and hourly view average. "legacy" (default)
+# keeps client-v3 rows comparable with older ones (see scoring.py); switch to
+# "current" once most reports come from v3 clients - /api/data-quality shows
+# the split by latency_method.
+LEADERBOARD_SCORE = os.environ.get("WHYPHY_LEADERBOARD_SCORE", "legacy").strip().lower()
+if LEADERBOARD_SCORE not in ("legacy", "current"):
+    raise RuntimeError("WHYPHY_LEADERBOARD_SCORE must be 'legacy' or 'current'")
+_SCORE, _SCORE_ADJ = (("score_legacy", "score_adjusted_legacy") if LEADERBOARD_SCORE == "legacy"
+                      else ("score", "score_adjusted"))
+
 LEADERBOARD_SQL = text(f"""
     WITH per_contributor AS (
         SELECT location, {_METHOD} AS method, {_WHO} AS who,
-               AVG(score) AS a, AVG(score_adjusted) AS a_adj, COUNT(*) AS n
+               AVG({_SCORE}) AS a, AVG({_SCORE_ADJ}) AS a_adj, COUNT(*) AS n
         FROM wifi_logs
-        WHERE score IS NOT NULL AND {_VISIBLE}
+        WHERE {_SCORE} IS NOT NULL AND {_VISIBLE}
         GROUP BY location, method, who
     )
     SELECT location, method,
@@ -645,9 +665,9 @@ HOURLY_SQL = text(f"""
     WITH per_contributor AS (
         SELECT location, {_METHOD} AS method,
                CAST(strftime('%H', timestamp, '{CAMPUS_UTC_OFFSET}') AS INTEGER) AS hour,
-               {_WHO} AS who, AVG(score) AS a, COUNT(*) AS n
+               {_WHO} AS who, AVG({_SCORE}) AS a, COUNT(*) AS n
         FROM wifi_logs
-        WHERE score IS NOT NULL AND location = :building AND {_VISIBLE}
+        WHERE {_SCORE} IS NOT NULL AND location = :building AND {_VISIBLE}
         GROUP BY location, method, hour, who
     )
     SELECT method, hour, ROUND(AVG(a), 1) AS avg_score,
@@ -674,6 +694,7 @@ def home(request: Request):
                 "lite_stats": [s for s in stats if s["method"] == "web_lite"],
                 "buildings": sorted(CAMPUS_BUILDINGS),
                 "building_aliases": aliases_by_building(),
+                "leaderboard_score": LEADERBOARD_SCORE,
             }
         )
     finally:
@@ -719,7 +740,13 @@ def data_quality():
                    SUM(CASE WHEN campus_network = 0 THEN 1 ELSE 0 END) AS from_off_campus
             FROM wifi_logs GROUP BY source ORDER BY source
         """))
-        return {"by_source": [dict(r._mapping) for r in rows]}
+        by_method = db.execute(text("""
+            SELECT latency_method, COUNT(*) AS rows FROM wifi_logs
+            GROUP BY latency_method ORDER BY latency_method
+        """))
+        return {"by_source": [dict(r._mapping) for r in rows],
+                "by_latency_method": [dict(r._mapping) for r in by_method],
+                "leaderboard_score": LEADERBOARD_SCORE}
     finally:
         db.close()
 
