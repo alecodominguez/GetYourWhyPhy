@@ -669,7 +669,12 @@ async def speedtest_upload(request: Request):
 #    server vs. HTTPS round trips to whyphy.app), so the SQL groups by
 #    measurement METHOD as well as building, and merge_methods() then blends
 #    the two into one ranking with Web Lite down-weighted (METHOD_WEIGHTS).
-#    Passive monitor runs use the native pipeline, so they share its method.
+#    Volunteer passive-monitor runs use the native pipeline, so they share
+#    its method. Registered probes (source = 'probe') get their own method
+#    and section: they post every 30 minutes from one spot, so they'd
+#    otherwise either swamp or quietly re-weight the crowdsourced ranking.
+#    Probe cards average only the last PROBE_WINDOW_DAYS, since what they
+#    show is recent conditions.
 # 2. Two-step (nested) aggregation: average per contributor first, then
 #    across contributors, so one passive monitor (~48 runs/day) or one
 #    enthusiastic tester counts once. In relational algebra:
@@ -803,6 +808,13 @@ def merge_methods(stats):
     return merged
 
 
+def _latest_probe_readings(db):
+    """Most recent probe report per building, for the "last reading" line."""
+    newest = db.query(func.max(WiFiLog.id)).filter(WiFiLog.source == "probe") \
+        .group_by(WiFiLog.location)
+    return {row.location: row for row in db.query(WiFiLog).filter(WiFiLog.id.in_(newest))}
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
     db = SessionLocal()
@@ -822,6 +834,9 @@ def home(request: Request):
                 "ranking": merge_methods(stats),
                 "method_weights": METHOD_WEIGHTS,
                 "prior_contributors": PRIOR_CONTRIBUTORS,
+                "probe_stats": probe_stats,
+                "probe_window_days": PROBE_WINDOW_DAYS,
+                "score_attr": _SCORE,
                 "buildings": sorted(CAMPUS_BUILDINGS),
                 "building_aliases": aliases_by_building(),
                 "leaderboard_score": LEADERBOARD_SCORE,
