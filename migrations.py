@@ -293,6 +293,31 @@ def _migration_6_legacy_scores(conn, db_path, log):
             "v3_rows_without_st_ping": no_comparable}
 
 
+PROBES_DDL = """CREATE TABLE IF NOT EXISTS probes (
+    id INTEGER NOT NULL PRIMARY KEY,
+    label VARCHAR NOT NULL UNIQUE,
+    building VARCHAR NOT NULL,
+    token_sha256 VARCHAR NOT NULL UNIQUE,
+    created_at DATETIME,
+    last_seen DATETIME,
+    active BOOLEAN NOT NULL DEFAULT 1
+)"""
+
+
+def _migration_7_probes(conn, db_path, log):
+    """Dec 2026: registered automated probes. Probe reports are stored with
+    source = 'probe' and the probe's id, and ranked in their own section.
+    Adds a table and a nullable column; no existing row changes."""
+    created = "probes" not in _tables(conn)
+    conn.execute(PROBES_DDL)   # normally already made by create_all
+    if created:
+        log("  + table probes")
+    if "wifi_logs" in _tables(conn):
+        _add_column(conn, "wifi_logs", "probe_id", "INTEGER REFERENCES probes(id)", log)
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_wifi_logs_probe_id ON wifi_logs (probe_id)")
+    return {"probes_table_created": created}
+
+
 MIGRATIONS = [
     (1, "Nov 2026 data quality: contributors, bssid_votes, validity flags, score recompute",
      _migration_1_data_quality),
@@ -306,6 +331,8 @@ MIGRATIONS = [
      _migration_5_speed_metadata),
     (6, "Dec 2026 legacy-comparable scores for the leaderboard",
      _migration_6_legacy_scores),
+    (7, "Dec 2026 registered automated probes: probes table + wifi_logs.probe_id",
+     _migration_7_probes),
 ]
 
 

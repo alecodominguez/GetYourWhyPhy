@@ -20,6 +20,7 @@ import scoring
 from campus_network import request_is_on_campus
 from locations import CAMPUS_BUILDINGS, aliases_by_building
 from locations import get_standard_name
+from manage_probes import probe_token_sha256
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 static_path = os.path.join(BASE_DIR, "static")
@@ -125,7 +126,9 @@ class WiFiLog(Base):
     score_adjusted = Column(Float, nullable=True)    # derived: device-relative score
     device_os = Column(String, nullable=True)        # device profiling
     device_wifi_standard = Column(String, nullable=True)
-    source = Column(String, default="native")        # "native", "web_lite" or "passive"
+    source = Column(String, default="native")        # "native", "web_lite", "passive" or "probe"
+    # Set only for source = "probe" (a registered device, see Probe).
+    probe_id = Column(Integer, ForeignKey("probes.id"), nullable=True, index=True)
     contributor_id = Column(String, ForeignKey("contributors.id"), nullable=True, index=True)
     client_version = Column(Integer, nullable=True)
     # Whether the submitting IP was on UA's network (campus_network.py).
@@ -196,6 +199,22 @@ class DropEvent(Base):
     # can arrive twice (POST succeeded, response timed out). The database
     # rejects the duplicate instead of storing it twice.
     __table_args__ = (Index("uq_drop_events_building_started", "building", "started_at", unique=True),)
+
+
+class Probe(Base):
+    """A project-owned device left in one building to benchmark on a schedule.
+    Registered on the VPS with manage_probes.py, which prints the token once;
+    only its SHA-256 is stored. A report carrying a valid X-Probe-Token is
+    stored as source = 'probe' for the probe's registered building, whatever
+    building the request names. Keep in step with migrations.PROBES_DDL."""
+    __tablename__ = "probes"
+    id = Column(Integer, primary_key=True)
+    label = Column(String, nullable=False, unique=True)
+    building = Column(String, nullable=False)
+    token_sha256 = Column(String, nullable=False, unique=True)
+    created_at = Column(UTCDateTime, default=_utcnow)
+    last_seen = Column(UTCDateTime, nullable=True)
+    active = Column(Boolean, nullable=False, default=True)
 
 
 Base.metadata.create_all(bind=engine)   # creates any tables that don't exist yet
@@ -397,12 +416,37 @@ def require_campus_network(request: Request):
         raise HTTPException(status_code=403, detail=OFF_CAMPUS_DETAIL)
 
 
-@app.post("/log-wifi", dependencies=[Depends(require_campus_network)])
-def log_wifi(data: WiFiData):
+def _active_probe(token):
+    """The active probe this X-Probe-Token belongs to, or a 401. A request that
+    sends the header with a bad token is refused rather than stored as a
+    crowdsourced report, so a misconfigured probe shows up as an error."""
+    db = SessionLocal()
+    try:
+        probe = db.query(Probe).filter(Probe.token_sha256 == probe_token_sha256(token),
+                                       Probe.active.is_(True)).first()
+    finally:
+        db.close()
+    if probe is None:
+        raise HTTPException(status_code=401, detail="Unknown or revoked probe token.")
+    return probe
 
-    standard_name = get_standard_name(data.location)
-    if not standard_name:
-        raise HTTPException(status_code=400, detail=f"'{data.location}' is not a recognized UofA building.")
+
+@app.post("/log-wifi", dependencies=[Depends(require_campus_network)])
+def log_wifi(data: WiFiData, x_probe_token: str | None = Header(default=None)):
+
+    probe = _active_probe(x_probe_token) if x_probe_token is not None else None
+    if probe:
+        # A probe's building is fixed when it's registered; the request can't move it.
+        requested = get_standard_name(data.location)
+        if requested != probe.building:
+            print(f"[log-wifi] probe '{probe.label}' named '{data.location}'; "
+                  f"recorded for its registered building {probe.building}")
+        standard_name = probe.building
+        data = data.model_copy(update={"source": "probe"})
+    else:
+        standard_name = get_standard_name(data.location)
+        if not standard_name:
+            raise HTTPException(status_code=400, detail=f"'{data.location}' is not a recognized UofA building.")
 
     jitter_valid, packet_loss_valid = assess_validity(data)
     raw = {
@@ -427,7 +471,8 @@ def log_wifi(data: WiFiData):
             client_score=data.score,
             score_adjusted=scoring.compute_adjusted_score(raw, data.device_wifi_standard),
             device_os=data.device_os, device_wifi_standard=data.device_wifi_standard,
-            source=data.source, contributor_id=data.contributor_id,
+            source=data.source, probe_id=probe.id if probe else None,
+            contributor_id=data.contributor_id,
             client_version=data.client_version, campus_network=True,
             server_id=data.server_id, server_sponsor=data.server_sponsor,
             server_distance_km=data.server_distance_km,
@@ -439,11 +484,13 @@ def log_wifi(data: WiFiData):
 
         # Automated Mapping: a human-initiated run that carries a BSSID is that
         # contributor's vote for the building they confirmed. Passive-monitor
-        # runs don't vote (nobody confirmed the building that run), and
-        # anonymous legacy clients can't vote (nothing to deduplicate on).
-        voted = bool(data.bssid and data.contributor_id and data.source != "passive")
+        # runs and probe runs don't vote (nobody confirmed the building that
+        # run), and anonymous legacy clients can't vote (nothing to deduplicate on).
+        voted = bool(data.bssid and data.contributor_id and data.source not in ("passive", "probe"))
         if voted:
             _record_bssid_vote(db, data.contributor_id, data.bssid, standard_name)
+        if probe:
+            db.query(Probe).filter(Probe.id == probe.id).update({"last_seen": _utcnow()})
 
         db.commit()
         return {"status": "success", "recorded_as": standard_name, "bssid_vote_recorded": voted}
@@ -630,8 +677,13 @@ async def speedtest_upload(request: Request):
 #    Rows from anonymous legacy clients have no contributor_id, so each such
 #    row counts as its own contributor ('row:<id>').
 # ---------------------------------------------------------------------------
-_METHOD = "CASE WHEN source = 'web_lite' THEN 'web_lite' ELSE 'native' END"
-_WHO = "COALESCE(contributor_id, 'row:' || id)"
+_METHOD = ("CASE WHEN source = 'web_lite' THEN 'web_lite' "
+           "WHEN source = 'probe' THEN 'probe' ELSE 'native' END")
+# A probe counts as one contributor however it's configured ('probe:' || NULL is NULL).
+_WHO = "COALESCE('probe:' || probe_id, contributor_id, 'row:' || id)"
+_NOT_PROBE = "COALESCE(source, '') != 'probe'"
+PROBE_WINDOW_DAYS = 7
+_IN_WINDOW = f"({_NOT_PROBE} OR timestamp >= datetime('now', '-{PROBE_WINDOW_DAYS} days'))"
 # Off-campus reports are rejected at submission, so this only matters if a
 # row was ever stored with campus_network = 0. Rows from before the check
 # existed (campus_network IS NULL) are trusted and shown.
@@ -652,7 +704,7 @@ LEADERBOARD_SQL = text(f"""
         SELECT location, {_METHOD} AS method, {_WHO} AS who,
                AVG({_SCORE}) AS a, AVG({_SCORE_ADJ}) AS a_adj, COUNT(*) AS n
         FROM wifi_logs
-        WHERE {_SCORE} IS NOT NULL AND {_VISIBLE}
+        WHERE {_SCORE} IS NOT NULL AND {_VISIBLE} AND {_IN_WINDOW}
         GROUP BY location, method, who
     )
     SELECT location, method,
@@ -755,9 +807,13 @@ def merge_methods(stats):
 def home(request: Request):
     db = SessionLocal()
     try:
-        logs = db.query(WiFiLog).filter(text(_VISIBLE)) \
+        # Probes post every 30 minutes, so they'd fill this table on their own.
+        logs = db.query(WiFiLog).filter(text(_VISIBLE), text(_NOT_PROBE)) \
             .order_by(desc(WiFiLog.timestamp)).limit(20).all()
         stats = [dict(r._mapping) for r in db.execute(LEADERBOARD_SQL)]
+        latest = _latest_probe_readings(db)
+        probe_stats = [{**s, "latest": latest.get(s["location"])}
+                       for s in stats if s["method"] == "probe"]
         return templates.TemplateResponse(
             request=request,
             name="index.html",
@@ -889,7 +945,28 @@ def admin_status(x_admin_token: str = Header(default=None)):
         ).strip()
     except subprocess.CalledProcessError as e:
         out = e.output.strip() if e.output else "unknown"
-    return {"service": "whyphy", "state": out}
+    except (OSError, subprocess.TimeoutExpired):   # no systemctl (dev machine) or hung
+        out = "unknown"
+    return {"service": "whyphy", "state": out, "probes": probe_health()}
+
+
+# A probe benchmarks every 30 minutes; three missed runs means look at it.
+PROBE_STALE_MINUTES = 90
+
+
+def probe_health(now=None):
+    """Read-only: each active probe's building, last report and whether it's
+    gone quiet. Part of /admin/status, so no new admin capability."""
+    now = now or _utcnow()
+    db = SessionLocal()
+    try:
+        probes = db.query(Probe).filter(Probe.active.is_(True)).order_by(Probe.id).all()
+    finally:
+        db.close()
+    return [{"label": p.label, "building": p.building, "last_seen": _utc_iso(p.last_seen) or None,
+             "stale": p.last_seen is None
+                      or (now - p.last_seen).total_seconds() > PROBE_STALE_MINUTES * 60}
+            for p in probes]
 
 
 @app.post("/admin/restart")

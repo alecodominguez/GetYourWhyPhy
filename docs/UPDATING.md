@@ -82,6 +82,10 @@ over `campus_wifi.db` as `whyphy`, deploy the previous code, and start it.
 - After the deploy, check: `curl -s https://whyphy.app/api/data-quality`
   should list `by_latency_method` and `"leaderboard_score": "legacy"`.
 
+### Dec 2026: migration 7 (registered probes)
+- **7** adds the `probes` table and a nullable `wifi_logs.probe_id`. No existing
+  row changes, and the leaderboard doesn't move until a probe reports.
+
 ## Server settings (environment variables)
 Set them in a systemd drop-in, not in the committed `deploy/whyphy.service`:
 ```bash
@@ -113,6 +117,27 @@ Check the current columns (read-only, fine as `aleco`):
 ```bash
 python3 -c "import sqlite3; c=sqlite3.connect('/opt/GetYourWhyPhy/data/campus_wifi.db'); print([r[1] for r in c.execute('PRAGMA table_info(wifi_logs)')])"
 ```
+
+## Registering an automated probe
+A probe is a device the project owns, left in one building to benchmark every
+30 minutes. Its reports are ranked in their own "Automated monitoring" section
+(last 7 days), never mixed into the crowdsourced ranking, and its building is
+the one it was registered for, whatever the device sends. Get UITS's OK before
+leaving hardware on campus Wi-Fi.
+
+```bash
+cd /opt/GetYourWhyPhy
+sudo -u whyphy venv/bin/python manage_probes.py add --label lib-2f --building "Main Library"
+sudo -u whyphy venv/bin/python manage_probes.py list
+sudo -u whyphy venv/bin/python manage_probes.py revoke lib-2f   # stops accepting it; keeps its data
+```
+- `add` prints the token **once**; only its SHA-256 is stored. Lost token = revoke
+  and add a new label (labels are never reused).
+- The device sends it as the `X-Probe-Token` header on `POST /log-wifi`. A wrong or
+  revoked token gets 401 (it is not stored as a crowdsourced report). Probes still
+  have to be on UA's network.
+- Health: `curl -s https://whyphy.app/admin/status -H "X-Admin-Token: $TOKEN"` lists
+  each active probe's `last_seen` and `stale` (no report for 90 minutes).
 
 ## Gotchas learned the hard way
 - `attempt to write a readonly database` = you ran a write as `aleco`. Re-run
