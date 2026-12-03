@@ -292,6 +292,21 @@
             display: none;
         }
 
+        /* ---------- Automated monitoring (probes) ---------- */
+        .probe-row {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 4px;
+        }
+
+        .probe-latest {
+            display: block;
+            margin-top: 6px;
+            font-size: 0.8rem;
+        }
+
         /* ---------- Recent reports ---------- */
         table.reports {
             width: 100%;
@@ -556,6 +571,34 @@
     <p>No campus data collected yet. Be the first to submit a report!</p>
     {% endif %}
 </section>
+
+{% if probe_stats %}
+<section class="card" aria-labelledby="probes-title">
+    <div class="section-head">
+        <h2 id="probes-title">Automated monitoring</h2>
+        <span class="muted">Probes in fixed spots, testing every 30 minutes &middot; last {{ probe_window_days }} days</span>
+    </div>
+    {# Ranked separately from crowdsourced reports; see _METHOD in server.py. #}
+    <ul class="ranking">
+        {% for p in probe_stats %}
+        {% set last_score = p.latest[score_attr] if p.latest else none %}
+        <li>
+            <div class="probe-row">
+                <span>
+                    <span class="rank-name">{{ p.location }}<span class="muted">{{ plural(p.test_count, "reading") }} from {{ plural(p.contributor_count, "probe") }}</span></span>
+                    <span class="rating-bar" aria-hidden="true"><span class="{{ status_class(p.avg_score) }}" style="width: {{ p.avg_score }}%;"></span></span>
+                    {% if p.latest %}
+                    <span class="muted probe-latest">last reading{% if last_score is not none %} {{ "%.1f"|format(last_score) }}{% endif %},
+                        <span class="time-ago" data-timestamp="{{ p.latest.timestamp|utc_iso }}">{{ p.latest.timestamp|utc_iso }}</span></span>
+                    {% endif %}
+                </span>
+                <span class="badge rank-score {{ status_class(p.avg_score) }}">{{ "%.1f"|format(p.avg_score) }}</span>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
 
 <section class="card" aria-labelledby="recent-title">
     <div class="section-head">
