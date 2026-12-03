@@ -78,6 +78,7 @@ To run the central server on your own machine (needed to be running in real-time
     ```bash
     WHYPHY_CAMPUS_NETWORKS=127.0.0.1/32,::1/128 uvicorn server:app --host 0.0.0.0 --port 8000
     ```
+    Other optional settings: `WHYPHY_DB_PATH` (database file), `WHYPHY_ADMIN_TOKEN` (enables `/admin/*`), `WHYPHY_CLIENT_CONFIG` (path of the JSON file served at `/client-config`; default `data/client_config.json`) and `WHYPHY_LEADERBOARD_SCORE` (`legacy`, the default, or `current`; see `docs/UPDATING.md`).
 4.  **Tests:** the client-side measurement code has an offline pytest suite (no speed tests, pings or uploads are run):
     ```bash
     pip install -r requirements-dev.txt
@@ -98,8 +99,8 @@ The project stores logs in a SQLite database (`data/campus_wifi.db`, created aut
 * **Some buildings have no outline for location lookup.** `static/campus-buildings.json` (from UA's public campus map, plus OpenStreetMap for UAMC and the Visitor Center) covers 127 of the 141 buildings. Missing: restaurants inside other buildings (85 North, Cactus Grill, Radicchio, Slot Canyon Café), the Nanofabrication Core Facility, and Abrams, Biomedical Research Lab, Chavez, Comstock, Corleone Center, Geronimo, Jimenez Field, Sancet Stadium and Sierra. These can still be typed in by hand.
 * **UA's IP ranges are a fixed list.** `campus_network.py` uses UA's published geofeed as of Dec 2026. If UA adds network ranges, on-campus reports from them will be rejected until the list is updated (or `WHYPHY_CAMPUS_NETWORKS` is set on the server).
 * **Reports from before Dec 2026 were never network-checked.** They were recorded by the maintainers and are kept and shown as trusted (`campus_network` is empty for those rows).
-* **Latency and jitter changed definition in client version 3 (Dec 2026).** Earlier clients reported speedtest-cli's own latency figure, which opens a new HTTPS connection per probe and divides the sum of three by six, so it came out about 1.5-2x the real round trip. Earlier jitter was the standard deviation of pings to 8.8.8.8. Version 3 numbers are therefore lower than older reports for the same network. Version 3 still sends speedtest-cli's figure (`st_ping_ms`) so the two can be lined up.
-* **The speed test server can differ between runs.** speedtest-cli picks the lowest-latency of the five closest servers each time. Reports now record which server was used; pinning a fixed list of servers is planned.
+* **Latency and jitter changed definition in client version 3 (Dec 2026).** Earlier clients reported speedtest-cli's own latency figure, which opens a new HTTPS connection per probe and divides the sum of three by six, so it came out about 1.5-2x the real round trip. Earlier jitter was the standard deviation of pings to 8.8.8.8. Version 3 numbers are therefore lower than older reports for the same network. Version 3 still sends speedtest-cli's figure (`st_ping_ms`), and the leaderboard ranks every report on a legacy-comparable score (version 3 reports scored with that figure and without jitter), so newer reports don't outrank older ones just for measuring latency correctly. Each report's own score is unchanged.
+* **The speed test server can differ between runs** unless servers are pinned. speedtest-cli picks the lowest-latency of the five closest servers each time. Reports record which server was used, and the desktop app asks `whyphy.app/client-config` for a list of servers to prefer (empty until it's filled in).
 * **Older desktop downloads show a vague error off campus.** Builds from before Dec 2026 report a rejected off-campus submission as "Server error: 403"; rebuild the macOS/Windows downloads to get the clearer message.
 
 ---

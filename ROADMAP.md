@@ -239,11 +239,28 @@ wasn't recorded; and that jitter/loss took two separate ping runs to 8.8.8.8.
   sends jitter/loss to the gateway (the wireless hop alone, not scored).
 - `tests/` - offline pytest suite (`requirements-dev.txt`).
 
-**Still needed:** server columns for the new fields and a `latency_method`
-per row (old rows keep their values), a legacy-comparable score so v3 rows
-don't outrank older ones just for measuring latency correctly, and a
-`/client-config` endpoint to pin speed test servers. Rebuild the desktop
-downloads only after that server work is live.
+**Implemented (server):**
+- Migration 5 - columns for the test server, engine, latency under load,
+  `st_ping_ms` and the gateway fields, plus `latency_method` on every row:
+  `st_http_half` (client <= 2), `tcp_connect_median` (client 3+) or
+  `browser_fetch_mean` (Web Lite). Old rows' latency values are untouched.
+- Migration 6 + `scoring.compute_legacy_scores()` - a legacy-comparable
+  score per row (v3: `st_ping_ms` as latency, jitter left out; everyone else:
+  their score). The leaderboard and hourly view average it while
+  `WHYPHY_LEADERBOARD_SCORE=legacy` (the default); `/api/data-quality`
+  shows the split by `latency_method` so you can tell when to switch to
+  `current`.
+- `GET /client-config` - preferred speed test server IDs and the minimum
+  client version, from `data/client_config.json` on the server. Clients
+  fetch it at startup (3 s timeout) and fall back to auto-selection.
+- `migrations.upgrade(dry_run=True)` now applies all pending migrations in
+  one rolled-back transaction, so a dry run works when one migration depends
+  on another.
+
+**Still needed:** fill in `data/client_config.json` with server IDs from
+`speedtest-cli --secure --list` run on campus, rebuild both desktop
+downloads (client version 3), and switch the leaderboard to `current` once
+most reports are v3.
 
 **Later (not started):**
 - **Engine abstraction** - an `engines/` package with one interface that
