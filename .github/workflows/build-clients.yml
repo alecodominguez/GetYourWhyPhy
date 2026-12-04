@@ -1,0 +1,145 @@
+# Builds the desktop downloads (WhyPhy_Windows.zip, WhyPhy_Mac.zip) with the
+# same PyInstaller recipe as the manual steps, so a rebuild no longer needs the
+# Windows laptop. The zips come out as run artifacts: download them, copy them
+# into downloads/, and commit. This workflow never commits or pushes (a push to
+# main deploys) and never writes to downloads/ (that folder is served publicly).
+#
+# Runs from the Actions tab ("Run workflow"), and on pull requests that touch
+# client code, so a PR that breaks the build shows up before it merges.
+#
+# Both builds embed the WhyPhy icon (static/brand/icon-512.png):
+# - Windows: PyInstaller --icon (Pillow converts the PNG to a multi-size .ico).
+# - Mac: a bare onefile binary has no app bundle to hold an icon, so the icon is
+#   set as a Finder custom icon (a resource fork) and the zip is made with
+#   `ditto --sequesterRsrc` so it survives. Double-click unzipping (Archive
+#   Utility) keeps it; command-line `unzip` drops it, which is harmless.
+#
+# Smoke check: each binary runs with no input. It must reach the building
+# prompt, hit end-of-input, and stop with "Nothing was uploaded", so the check
+# never posts to production.
+
+name: Build desktop clients
+
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - ".github/workflows/build-clients.yml"
+      - "WhyPhy.py"
+      - "speed_engine.py"
+      - "bssid_resolver.py"
+      - "device_profile.py"
+      - "net_helpers.py"
+      - "scoring.py"
+      - "locations.py"
+      - "contributor.py"
+      - "requirements.txt"
+      - "static/brand/icon-512.png"
+
+concurrency:
+  group: build-clients-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYINSTALLER_VERSION: "6.22.3"   # what the hand-built Mac zip used (2026-12-03)
+  ICON: static/brand/icon-512.png
+
+jobs:
+  windows:
+    name: Windows (Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # 3.12 matches the previous Windows builds (python312.dll).
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller==$env:PYINSTALLER_VERSION" pillow
+
+      - name: Build exe
+        run: python -m PyInstaller --onefile --collect-all certifi --icon "$env:ICON" --name WhyPhy_Windows WhyPhy.py
+
+      - name: Check the icon was embedded
+        shell: bash
+        run: |
+          # PyInstaller writes the converted .ico next to its build files.
+          ls build/WhyPhy_Windows/generated-*.ico
+
+      - name: Smoke check (no input, nothing uploaded)
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout 120 ./dist/WhyPhy_Windows.exe < /dev/null 2>&1 | tee smoke.txt
+          grep -q "Nothing was uploaded" smoke.txt
+
+      - name: Zip
+        run: Compress-Archive -Path dist\WhyPhy_Windows.exe -DestinationPath WhyPhy_Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WhyPhy_Windows.zip
+          path: WhyPhy_Windows.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  mac:
+    name: macOS arm64 (Python 3.11)
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller==${PYINSTALLER_VERSION}"
+
+      - name: Build binary
+        run: python -m PyInstaller --onefile --collect-all certifi --name WhyPhy WhyPhy.py
+
+      - name: Set the Finder icon
+        run: |
+          osascript -l JavaScript -e '
+            function run(argv) {
+              ObjC.import("AppKit");
+              var img = $.NSImage.alloc.initWithContentsOfFile(argv[0]);
+              if (img.isNil()) throw new Error("icon not loaded: " + argv[0]);
+              if (!$.NSWorkspace.sharedWorkspace.setIconForFileOptions(img, argv[1], 0))
+                throw new Error("setIcon failed: " + argv[1]);
+              return "icon set on " + argv[1];
+            }' "$PWD/$ICON" "$PWD/dist/WhyPhy"
+          xattr -p com.apple.ResourceFork dist/WhyPhy > /dev/null
+
+      - name: Smoke check (no input, nothing uploaded)
+        run: |
+          set -o pipefail
+          ./dist/WhyPhy < /dev/null 2>&1 | tee smoke.txt
+          grep -q "Nothing was uploaded" smoke.txt
+
+      - name: Zip (keeping the icon)
+        run: |
+          ditto -c -k --sequesterRsrc dist/WhyPhy WhyPhy_Mac.zip
+          # Check the icon survives a round trip.
+          mkdir unzipped && ditto -x -k WhyPhy_Mac.zip unzipped
+          xattr -p com.apple.ResourceFork unzipped/WhyPhy > /dev/null
+          unzip -l WhyPhy_Mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WhyPhy_Mac.zip
+          path: WhyPhy_Mac.zip
+          if-no-files-found: error
+          retention-days: 30
