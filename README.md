@@ -84,7 +84,8 @@ To run the central server on your own machine (needed to be running in real-time
     pip install -r requirements-dev.txt
     python -m pytest
     ```
-5.  **Production deployment:** for the live `whyphy.app` deployment, see `deploy/README.md` — it covers hosting on an always-on VPS with Caddy + automatic HTTPS. For updating the live server after a push, see `docs/UPDATING.md`.
+5.  **Desktop downloads:** the macOS and Windows zips in `downloads/` are built by the **Build desktop clients** GitHub Action (Actions tab → Run workflow); see "Rebuilding the desktop downloads" in `docs/UPDATING.md`.
+6.  **Production deployment:** for the live `whyphy.app` deployment, see `deploy/README.md` — it covers hosting on an always-on VPS with Caddy + automatic HTTPS. For updating the live server after a push, see `docs/UPDATING.md`.
 
 ## Data & Analysis
 The project stores logs in a SQLite database (`data/campus_wifi.db`, created automatically on first run). We use this data to:

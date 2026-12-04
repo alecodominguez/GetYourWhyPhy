@@ -118,6 +118,27 @@ Check the current columns (read-only, fine as `aleco`):
 python3 -c "import sqlite3; c=sqlite3.connect('/opt/GetYourWhyPhy/data/campus_wifi.db'); print([r[1] for r in c.execute('PRAGMA table_info(wifi_logs)')])"
 ```
 
+## Rebuilding the desktop downloads
+Rebuild both zips whenever client code changes (`WhyPhy.py`, `speed_engine.py`,
+`bssid_resolver.py`, `device_profile.py`, `net_helpers.py`, `scoring.py`,
+`locations.py`, `contributor.py`); they have the server URL and the building
+list compiled in.
+
+1. Actions tab → **Build desktop clients** → **Run workflow** on `main` (it also
+   runs on any pull request that touches client code).
+2. When it's green, download the `WhyPhy_Windows.zip` and `WhyPhy_Mac.zip`
+   artifacts from the run page. Each comes wrapped in an outer zip from GitHub;
+   unzip it once to get the real file.
+3. Copy them into `downloads/`, commit (mention the run ID), and merge. **Merging
+   deploys**, and the new zips are live once the deploy is green.
+4. Download one from https://whyphy.app and run it once from campus.
+
+Each build embeds the WhyPhy icon (`static/brand/icon-512.png`). The Mac icon is
+a Finder custom icon kept in the zip's `__MACOSX/` entry: it shows after a
+double-click unzip, not after command-line `unzip`. The CI smoke check runs each
+binary with no input, so it stops at the building prompt and never uploads.
+Builds are unsigned: Gatekeeper/SmartScreen warnings still appear.
+
 ## Registering an automated probe
 A probe is a device the project owns, left in one building to benchmark every
 30 minutes. Its reports are ranked in their own "Automated monitoring" section
