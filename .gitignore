@@ -11,3 +11,4 @@ data/legacy_bssid_review.csv
 CLAUDE.md
 *.local.md
 TODO.md
+.claude/skills/
