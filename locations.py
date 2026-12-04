@@ -5,7 +5,7 @@ CAMPUS_BUILDINGS = [
     "AHSC", "HSIB", "AHSC Library", "Arbol de la Vida", "Arizona Stadium",
     "Arizona State Museum", "Babcock", "Bartlett", "Beal Center",
     "Bear Down Gym", "Bio-Sciences East", "Bio-Sciences West", "Speech",
-    "Biomedical Research Lab", "Bookstore", "CALA West", "CALA East",
+    "Biomedical Research Lab", "Bookstore", "CAPLA",
     "CALS Greenhouse", "Centennial", "CESL", "Chavez", "CHRP",
     "Chemical Sciences", "Chemistry", "Cherry Ave. Garage",
     "Civil Engineering", "Cochise", "Coconino", "Colonia de la Paz",
@@ -102,6 +102,27 @@ ALIASES = {
     "park student union": "Global Center",
     "park union": "Global Center",
     "the global center": "Global Center",
+    # CALA West and CALA East are one building: the College of Architecture,
+    # Planning and Landscape Architecture (CAPLA). Stored reports under the
+    # old names are merged by migrations.py (v8); old clients land here.
+    "cala west": "CAPLA",
+    "cala east": "CAPLA",
+    "cala": "CAPLA",
+    "cala building": "CAPLA",
+    "capla building": "CAPLA",
+    "college of architecture": "CAPLA",
+    "college of architecture planning and landscape architecture": "CAPLA",
+    "college of architecture, planning and landscape architecture": "CAPLA",
+    "college of architecture, planning & landscape architecture": "CAPLA",
+    "college of architecture planning & landscape architecture": "CAPLA",
+    "college of architecture and landscape architecture": "CAPLA",
+    "architecture": "CAPLA",
+    "architecture building": "CAPLA",
+    "school of architecture": "CAPLA",
+    "landscape architecture": "CAPLA",
+    "planning": "CAPLA",
+    "arch": "CAPLA",
+    "arch building": "CAPLA",
 }
 
 

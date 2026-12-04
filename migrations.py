@@ -168,6 +168,7 @@ _BUILDING_COLUMNS = [
     ("bssid_seeds", "building"),
     ("drop_events", "building"),
     ("bssid_mappings_legacy", "building"),
+    ("probes", "building"),
 ]
 
 
@@ -205,6 +206,19 @@ BUILDING_RENAMES_V4 = {
 def _migration_4_building_renames(conn, db_path, log):
     """Dec 2026: the Park Student Union ("PSU") is now the Global Center."""
     return _rename_buildings(conn, BUILDING_RENAMES_V4)
+
+
+# Third round (v8): CALA West and CALA East are one building, CAPLA.
+BUILDING_RENAMES_V8 = {
+    "CALA West": "CAPLA",
+    "CALA East": "CAPLA",
+}
+
+
+def _migration_8_building_renames(conn, db_path, log):
+    """Dec 2026: "CALA West" and "CALA East" merge into "CAPLA" (College of
+    Architecture, Planning and Landscape Architecture)."""
+    return _rename_buildings(conn, BUILDING_RENAMES_V8)
 
 
 def _migration_3_campus_network(conn, db_path, log):
@@ -333,6 +347,8 @@ MIGRATIONS = [
      _migration_6_legacy_scores),
     (7, "Dec 2026 registered automated probes: probes table + wifi_logs.probe_id",
      _migration_7_probes),
+    (8, "Dec 2026 building renames: CALA West + CALA East -> CAPLA",
+     _migration_8_building_renames),
 ]
 
 
