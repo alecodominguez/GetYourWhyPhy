@@ -53,9 +53,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           # 3.12 matches the previous Windows builds (python312.dll).
           python-version: "3.12"
@@ -84,7 +84,7 @@ jobs:
       - name: Zip
         run: Compress-Archive -Path dist\WhyPhy_Windows.exe -DestinationPath WhyPhy_Windows.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: WhyPhy_Windows.zip
           path: WhyPhy_Windows.zip
@@ -93,12 +93,12 @@ jobs:
 
   mac:
     name: macOS arm64 (Python 3.11)
-    runs-on: macos-14
+    runs-on: macos-latest   # Apple Silicon (arm64); macos-14 was retired
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
@@ -137,7 +137,7 @@ jobs:
           xattr -p com.apple.ResourceFork unzipped/WhyPhy > /dev/null
           unzip -l WhyPhy_Mac.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: WhyPhy_Mac.zip
           path: WhyPhy_Mac.zip
