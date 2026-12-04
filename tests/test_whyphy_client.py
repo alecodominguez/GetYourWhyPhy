@@ -99,7 +99,7 @@ def test_export_payload_carries_v3_fields(monkeypatch):
         def json(self):
             return {"status": "success"}
 
-    def fake_post(url, json, timeout):
+    def fake_post(url, json, timeout, headers=None):
         sent.update(json)
         return FakeResponse()
 

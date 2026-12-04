@@ -18,6 +18,16 @@ CLI:
     python passive_monitor.py status        # installed/running? queued events?
     python passive_monitor.py run --no-tray # no tray icon even if available
 
+Registered probes (project-owned devices; see docs/UPDATING.md):
+    python passive_monitor.py run --probe-token TOKEN --building "Main Library"
+    python passive_monitor.py install --probe-token TOKEN --building "Main Library"
+  The token can also come from WHYPHY_PROBE_TOKEN. `install` saves token and
+  building to ~/.whyphy/probe.json (owner-only) so the service can read them
+  without the token appearing in the service definition or the process list.
+  With a token, each benchmark carries X-Probe-Token and the server records it
+  for the probe's registered building. The first benchmark runs at startup.
+  A rejected (401) token stops the monitor instead of retrying forever.
+
 What `run` does:
   - Every CHECK_INTERVAL seconds: one ping to the default gateway.
   - FAILURE_THRESHOLD consecutive failures = a "drop event"; when connectivity
@@ -29,6 +39,7 @@ What `run` does:
 import argparse
 import getpass
 import json
+import os
 import platform
 import sqlite3
 import subprocess
@@ -57,6 +68,8 @@ WHYPHY_HOME = Path.home() / ".whyphy"
 QUEUE_DB = WHYPHY_HOME / "drop_queue.db"
 LEGACY_QUEUE_FILE = WHYPHY_HOME / "drop_queue.jsonl"   # pre-Nov-2026 format, imported once
 LOG_DIR = WHYPHY_HOME / "logs"
+PROBE_FILE = WHYPHY_HOME / "probe.json"   # {"token": ..., "building": ...}, mode 0600
+PROBE_TOKEN_ENV = "WHYPHY_PROBE_TOKEN"
 
 SERVICE_NAME = "com.whyphy.monitor"     # macOS launchd label
 SYSTEMD_UNIT_NAME = "whyphy-monitor"    # Linux systemd --user unit
@@ -164,35 +177,87 @@ def _ping_once(host):
         return False
 
 
-def run_full_benchmark(building):
+# ---------------------------------------------------------------------------
+# Registered-probe settings
+# ---------------------------------------------------------------------------
+def load_probe_config(path=None):
+    """The saved {"token", "building"} from `install --probe-token`, or {}."""
+    try:
+        data = json.loads(Path(path or PROBE_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_probe_config(token, building, path=None):
+    """Writes the probe settings readable by this user only. The token is a
+    credential: it stays out of the launchd plist / systemd unit / scheduled
+    task, which other local users or `ps` could read."""
+    path = Path(path or PROBE_FILE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"token": token, "building": building}, f)
+    os.chmod(path, 0o600)   # O_CREAT's mode doesn't apply to an existing file
+
+
+def resolve_probe_settings(cli_token=None, cli_building=None, path=None):
+    """(token, building) for this run. The token comes from --probe-token, then
+    WHYPHY_PROBE_TOKEN, then the saved file; the building from --building, then
+    the saved file. No token anywhere = (None, cli_building): a volunteer run."""
+    saved = load_probe_config(path)
+    token = (cli_token or os.environ.get(PROBE_TOKEN_ENV) or saved.get("token") or "").strip() or None
+    building = cli_building or (saved.get("building") if token else None)
+    return token, building
+
+
+def run_full_benchmark(building, probe_token=None):
     """Same measurement pipeline as WhyPhy.py's interactive flow, no prompts.
 
     Uploaded with source="passive" so the server can tell scheduled monitor
     runs apart from human-initiated ones: passive runs don't count as BSSID
     votes, and the leaderboard averages per contributor first, so one monitor
     running every 30 minutes counts as one contributor, not ~48 reports a day.
+    With probe_token, the server stores it as source="probe" instead.
+
+    Returns the server's HTTP status, or None if nothing was sent or it
+    couldn't be reached.
     """
     measured = WhyPhy.collect_measurements(progress=lambda msg: print(f"[monitor] {msg}"))
     # None = no speed test server answered (speed_engine already retried).
     if measured is None:
         print("[monitor] Skipping benchmark: the speed test couldn't reach a server.")
-        return
+        return None
     ssid, _, bssid = WhyPhy.get_signal_info()
     payload = WhyPhy.build_export(measured, ssid, bssid, device_profile.get_device_profile())
-    WhyPhy.export_to_server(payload, building, source="passive")
+    return WhyPhy.export_to_server(payload, building, source="passive", probe_token=probe_token)
 
 
 # ---------------------------------------------------------------------------
 # The monitor loop
 # ---------------------------------------------------------------------------
 class Monitor:
-    def __init__(self, building_override=None, status_callback=None):
+    def __init__(self, building_override=None, status_callback=None, probe_token=None):
         self.queue = LocalDropQueue()
         self.stop_event = threading.Event()
         self.building_override = building_override
+        self.probe_token = probe_token
         self.status_callback = status_callback or (lambda text, dropped=False: None)
 
     def _resolve_building(self):
+        if self.probe_token:
+            # A probe sits in the building it was registered for; don't guess
+            # from the BSSID or prompt (it usually runs with no terminal).
+            if not self.building_override:
+                raise SystemExit(
+                    "Probe mode needs the building this probe was registered for: "
+                    "add --building \"<building>\" (the one `manage_probes.py add` used).")
+            building = get_standard_name(self.building_override)
+            if not building:
+                # Drop events go out without the token, filed under this name.
+                raise SystemExit(f"'{self.building_override}' is not a recognized UofA building; "
+                                 "use the name the probe was registered with.")
+            return building
         bssid = bssid_resolver.get_bssid()
         building = self.building_override or bssid_resolver.resolve_building(bssid)
         if not building:
@@ -231,9 +296,24 @@ class Monitor:
     def stop(self):
         self.stop_event.set()
 
+    def _benchmark(self, building):
+        try:
+            status = run_full_benchmark(building, probe_token=self.probe_token)
+        except Exception as e:
+            print(f"[!] Scheduled benchmark failed: {e}")
+            return
+        if status == 401 and self.probe_token:
+            # Wrong or revoked token: every later run would be refused too.
+            print("[!] The server rejected this probe's token (wrong or revoked). "
+                  "Stopping. Re-register with manage_probes.py and reinstall with the new token.")
+            self.status_callback("probe token rejected", dropped=True)
+            self.stop()
+
     def run(self):
         print("[WhyPhy Passive Monitor] Starting. Ctrl+C, the tray menu, or "
               "'python passive_monitor.py uninstall' will stop it.")
+        if self.probe_token:
+            print("[i] Probe mode: benchmarks are sent with this probe's token.")
 
         gateway = _default_gateway()
         building = self._resolve_building()
@@ -246,8 +326,13 @@ class Monitor:
 
         consecutive_failures = 0
         drop_started = None
-        last_full_test = time.time()
         self.status_callback("monitoring")
+        if self.probe_token:
+            # Report straight away, so a new or restarted probe shows up (and a
+            # bad token fails) now rather than 30 minutes later.
+            print("[i] Running the first probe benchmark...")
+            self._benchmark(building)
+        last_full_test = time.time()
 
         while not self.stop_event.is_set():
             if _ping_once(gateway):
@@ -269,10 +354,7 @@ class Monitor:
 
             if time.time() - last_full_test >= FULL_TEST_INTERVAL:
                 print("[i] Running scheduled full benchmark...")
-                try:
-                    run_full_benchmark(building)
-                except Exception as e:
-                    print(f"[!] Scheduled benchmark failed: {e}")
+                self._benchmark(building)
                 last_full_test = time.time()
 
             self.stop_event.wait(CHECK_INTERVAL)
@@ -284,7 +366,8 @@ class Monitor:
 # `run` - with or without the tray icon
 # ---------------------------------------------------------------------------
 def cmd_run(args):
-    monitor = Monitor(building_override=args.building)
+    token, building = resolve_probe_settings(args.probe_token, args.building)
+    monitor = Monitor(building_override=building, probe_token=token)
 
     use_tray = not args.no_tray
     if use_tray:
@@ -334,6 +417,12 @@ def _install_macos():
     subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True)
     subprocess.run(["launchctl", "load", "-w", str(plist_path)], check=True)
     print(f"[OK] Installed as a LaunchAgent ({plist_path}); starts at every login.")
+
+
+def _forget_probe():
+    if PROBE_FILE.exists():
+        PROBE_FILE.unlink()
+        print(f"[OK] Removed the saved probe token ({PROBE_FILE}).")
 
 
 def _uninstall_macos():
@@ -416,15 +505,48 @@ def _dispatch(action):
 
 
 def cmd_install(args):
-    _dispatch("install")
+    token = (args.probe_token or os.environ.get(PROBE_TOKEN_ENV) or "").strip()
+    if not token:
+        if args.building:
+            print("[i] --building is only saved for probes; a volunteer monitor detects its building.")
+        _dispatch("install")
+        return
+
+    if not args.building:
+        print('[!] Installing as a probe needs --building "<registered building>".')
+        sys.exit(2)
+    building = get_standard_name(args.building)
+    if not building:
+        # The server pins benchmarks to the registered building, but drop
+        # events carry no token and are filed under this name.
+        print(f"[!] '{args.building}' is not a recognized UofA building; "
+              "use the name the probe was registered with.")
+        sys.exit(2)
+    # Saved before the service is registered: install starts it straight
+    # away, and it reads this file at startup.
+    save_probe_config(token, building)
+    print(f"[OK] Saved the probe token and building ({building}) to {PROBE_FILE} (readable by you only).")
+    try:
+        _dispatch("install")
+    except BaseException:
+        # No service will use it (unsupported OS, launchctl/systemctl/schtasks
+        # failed): don't leave the credential on disk.
+        _forget_probe()
+        raise
 
 
 def cmd_uninstall(args):
-    _dispatch("uninstall")
+    try:
+        _dispatch("uninstall")
+    finally:
+        _forget_probe()   # even if the service step fails or the OS is unsupported
 
 
 def cmd_status(args):
     _dispatch("status")
+    saved = load_probe_config()
+    if saved.get("token"):
+        print(f"[i] Probe mode: registered for {saved.get('building')} (token saved in {PROBE_FILE}).")
     pending = LocalDropQueue().pending_count()
     if pending:
         print(f"[i] {pending} drop event(s) queued locally, waiting for the server.")
@@ -437,9 +559,16 @@ def main():
     run_p = sub.add_parser("run", help="Run in the foreground (also the installed service's entry point)")
     run_p.add_argument("--building", default=None, help="Skip auto-detection/prompt and use this building")
     run_p.add_argument("--no-tray", action="store_true", help="Disable the tray icon even if available")
+    run_p.add_argument("--probe-token", default=None,
+                       help=f"Registered probe token (or set {PROBE_TOKEN_ENV}); needs --building")
     run_p.set_defaults(func=cmd_run)
 
-    sub.add_parser("install", help="Start automatically at login/boot").set_defaults(func=cmd_install)
+    install_p = sub.add_parser("install", help="Start automatically at login/boot")
+    install_p.add_argument("--probe-token", default=None,
+                           help=f"Install as a registered probe (or set {PROBE_TOKEN_ENV}); "
+                                "saved to ~/.whyphy/probe.json, not the service definition")
+    install_p.add_argument("--building", default=None, help="The probe's registered building")
+    install_p.set_defaults(func=cmd_install)
     sub.add_parser("uninstall", help="Remove the auto-start registration").set_defaults(func=cmd_uninstall)
     sub.add_parser("status", help="Is it installed/running?").set_defaults(func=cmd_status)
 
