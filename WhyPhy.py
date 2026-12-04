@@ -332,13 +332,18 @@ def grade(score):
     return "F", "Very Poor"
 
 
-def export_to_server(data, location_name, source="native"):
+def export_to_server(data, location_name, source="native", probe_token=None):
     """
-    Sends the collected metrics to the FastAPI central server.
+    Sends the collected metrics to the FastAPI central server. Returns the
+    HTTP status code, or None if the server couldn't be reached.
 
     The server records the BSSID -> building vote itself from this one request
     (once per contributor per BSSID), so there is no separate /vote-bssid call
     any more. Sending both used to count every run as two confirmations.
+
+    probe_token: a registered probe's token (passive_monitor only), sent as
+    X-Probe-Token. The server then stores the report as source='probe' for the
+    probe's registered building; `source` here stays "passive".
     """
     URL = f"{SERVER_BASE}/log-wifi"
     payload = {
@@ -361,8 +366,10 @@ def export_to_server(data, location_name, source="native"):
     # Speed test metadata (client version 3+). Older servers ignore these.
     payload.update({k: data.get(k) for k in SPEED_META_FIELDS + GATEWAY_FIELDS})
 
+    headers = {"X-Probe-Token": probe_token} if probe_token else None
+
     try:
-        response = requests.post(URL, json=payload, timeout=10)
+        response = requests.post(URL, json=payload, headers=headers, timeout=10)
         try:
             server_response = response.json()
         except ValueError:
@@ -373,11 +380,16 @@ def export_to_server(data, location_name, source="native"):
             # 403 = not on UA's campus network (the server only accepts
             # reports from campus Wi-Fi); the detail says what to do.
             print(f"\n[!] Rejected: {server_response.get('detail')}")
+        elif response.status_code == 401:
+            # Only sent with a probe token: wrong, or revoked on the server.
+            print(f"\n[!] Probe token rejected: {server_response.get('detail')}")
         else:
             print(f"\n[!] Server error: {response.status_code}")
+        return response.status_code
 
     except requests.exceptions.RequestException:
         print(f"\n[!] Connection failed: Could not reach the server.")
+        return None
 
 
 # MAIN EXECUTION

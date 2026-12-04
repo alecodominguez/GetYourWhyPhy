@@ -17,7 +17,8 @@ def fakes(monkeypatch):
     monkeypatch.setattr(passive_monitor.device_profile, "get_device_profile",
                         lambda: {"os": "macOS", "wifi_standard": "Wi-Fi 6"})
     monkeypatch.setattr(WhyPhy, "export_to_server",
-                        lambda data, building, source="native": sent.append((data, building, source)))
+                        lambda data, building, source="native", probe_token=None:
+                        sent.append((data, building, source)))
     return sent
 
 

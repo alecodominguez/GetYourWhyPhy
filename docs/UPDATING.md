@@ -139,6 +139,28 @@ sudo -u whyphy venv/bin/python manage_probes.py revoke lib-2f   # stops acceptin
 - Health: `curl -s https://whyphy.app/admin/status -H "X-Admin-Token: $TOKEN"` lists
   each active probe's `last_seen` and `stale` (no report for 90 minutes).
 
+On the device (a checkout of this repo with `requirements.txt` installed, on campus Wi-Fi):
+```bash
+# Try it in the foreground first: the first benchmark runs straight away.
+WHYPHY_PROBE_TOKEN=<token> python passive_monitor.py run --building "Main Library" --no-tray
+# Then make it permanent (starts at login/boot; Linux keeps it running after logout).
+python passive_monitor.py install --probe-token <token> --building "Main Library"
+python passive_monitor.py status      # shows "Probe mode: registered for ..."
+python passive_monitor.py uninstall   # also deletes the saved token
+```
+- `install` saves the token and building to `~/.whyphy/probe.json` (mode 600),
+  not to the launchd plist / systemd unit / scheduled task, so the token never
+  sits on a command line. Precedence: `--probe-token`, then `WHYPHY_PROBE_TOKEN`,
+  then that file.
+- Probe mode needs `--building` (the registered one; an unrecognized name is
+  refused) and never prompts or uses BSSID lookup. Drop events are still sent
+  per building, without the token.
+- If `install` fails, the saved token is deleted again; `uninstall` deletes it
+  even when removing the service fails.
+- If the server answers 401 (wrong or revoked token), the monitor stops with a
+  message instead of retrying every 30 minutes. Revoke, `add` a new label, then
+  `install` again with the new token.
+
 ## Gotchas learned the hard way
 - `attempt to write a readonly database` = you ran a write as `aleco`. Re-run
   it with `sudo -u whyphy`. The `apport_python_hook` / `FileNotFoundError`
