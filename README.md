@@ -12,7 +12,7 @@ The system consists of three main components working together to map campus conn
 
 Our full paper, detailing the distributed software architecture, network normalization algorithm, and evaluation metrics, was prepared for the *University of Arizona Research Showcase (May 2026)*.
 
-* **[Read the Full PDF Paper](./paper/GetYourWhyPhy_Paper.pdf)**
+* **[Read the Full PDF Paper](./paper/GetYourWhyPhy_Paper.pdf)** (published under the project's original name, GetYourWhyPhy)
 * **[View LaTeX Source Files](./paper/)**
 
 ## Setup for Contributors

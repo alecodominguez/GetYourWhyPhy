@@ -32,11 +32,14 @@ DNS propagation can take up to ~24h but is usually faster.
 
 ## 3. Install and run the app
 
+The install folder keeps the project's original name, `/opt/GetYourWhyPhy`:
+`deploy.yml`, `whyphy.service` and `docs/UPDATING.md` all point at it.
+
 ```bash
 sudo adduser --disabled-password whyphy
 sudo mkdir -p /opt/GetYourWhyPhy
 sudo chown whyphy:whyphy /opt/GetYourWhyPhy
-sudo -u whyphy git clone https://github.com/alecodominguez/GetYourWhyPhy /opt/GetYourWhyPhy
+sudo -u whyphy git clone https://github.com/alecodominguez/WhyPhy /opt/GetYourWhyPhy
 cd /opt/GetYourWhyPhy
 sudo -u whyphy python3 -m venv .venv
 sudo -u whyphy .venv/bin/pip install -r requirements.txt uvicorn

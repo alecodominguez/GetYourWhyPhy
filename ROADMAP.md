@@ -1,4 +1,4 @@
-# GetYourWhyPhy — Improvements Roadmap & Evaluation
+# WhyPhy — Improvements Roadmap & Evaluation
 
 This covers the six requested improvements: what's implemented in this
 delivery, what's a stub/design-only, what's genuinely infeasible as
