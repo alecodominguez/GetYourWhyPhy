@@ -1,5 +1,5 @@
 [Unit]
-Description=GetYourWhyPhy FastAPI server
+Description=WhyPhy FastAPI server
 After=network.target
 
 [Service]
